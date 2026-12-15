@@ -7,6 +7,7 @@ struct ConvertView: View {
     @State private var isTargeted = false
     @State private var formats: Set<String> = ["stl", "glb", "3mf", "obj"]
     @State private var lastJobID: String?
+    @State private var resize = false
 
     private let known: [String] = ["stl", "obj", "ply", "glb", "gltf", "3mf", "usdz", "usda", "dae", "fbx", "blend"]
 
@@ -79,6 +80,9 @@ struct ConvertView: View {
                 ))
                 .toggleStyle(.checkbox)
                 .help("Smooth the surface lightly before export")
+                Toggle("Resize to \(Int(store.maxMM)) mm", isOn: $resize)
+                    .toggleStyle(.checkbox)
+                    .help("Scale the converted model so its longest side matches the Studio size slider")
                 Spacer()
                 Button {
                     Task { await convert() }
@@ -116,6 +120,14 @@ struct ConvertView: View {
             HStack {
                 Text(job.title).font(.headline)
                 Spacer()
+                Button("Open in Library") {
+                    store.selectedJobID = job.id
+                    store.section = .library
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!job.isDone)
+                .help("Open this object in the Library for 3D preview, spatial photos and more exports")
                 if job.isRunning {
                     ProgressView(value: Double(job.progress), total: 100)
                         .frame(width: 160)
@@ -183,6 +195,8 @@ struct ConvertView: View {
                 "quality": store.quality,
                 "max_mm": store.maxMM,
                 "formats": Array(formats),
+                "repair": true,
+                "resize": resize,
                 "watertight": store.watertight,
                 "smooth": Int(store.smoothing)
             ]

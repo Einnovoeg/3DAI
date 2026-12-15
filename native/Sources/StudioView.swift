@@ -5,14 +5,19 @@ struct StudioView: View {
     @EnvironmentObject private var store: EngineStore
     @StateObject private var dictation = Dictation()
     @State private var isTargeted = false
+    @State private var describing = false
 
+    /// Every engine the Python worker supports, in a 3-column grid.
     private let engines: [(id: String, title: String, hint: String)] = [
         ("auto", "Auto", "Choose the best engine"),
         ("ai3d", "AI 3D", "Photo → textured mesh, on this Mac"),
         ("relief", "Relief", "Photo → printable plaque"),
         ("lithophane", "Lithophane", "Backlit thickness map"),
         ("procedural", "Form", "Text → procedural sculpture"),
-        ("import", "Import", "Load and convert a 3D file")
+        ("designer", "AI design", "Text → AI-designed shape"),
+        ("cloud", "Cloud 3D", "Image → cloud mesh (key needed)"),
+        ("import", "Import", "Load and convert a 3D file"),
+        ("command", "Custom", "Run your own local 3D command")
     ]
 
     var body: some View {
@@ -134,6 +139,17 @@ struct StudioView: View {
                 Text("Describe it")
                     .font(.headline)
                 Spacer()
+                // Turn an attached photo, video or 3D reference into a typed description.
+                Button {
+                    Task { await describeFirstAttachment() }
+                } label: {
+                    Label(describing ? "Reading…" : "Describe", systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.attached.isEmpty || describing)
+                .help(store.attached.isEmpty
+                      ? "Attach a photo, video or 3D file first, then describe it into the prompt"
+                      : "Describe \(store.attached[0].lastPathComponent) and add it to the prompt")
                 Button {
                     dictation.toggle { text in
                         store.prompt = (store.prompt.isEmpty ? "" : store.prompt + " ") + text
@@ -167,12 +183,27 @@ struct StudioView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    /// Describe the first attached reference file with the engine and append it to the prompt.
+    private func describeFirstAttachment() async {
+        guard let file = store.attached.first, !describing else { return }
+        describing = true
+        defer { describing = false }
+        guard let raw = await store.describe(file: file) else { return }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let existing = store.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.prompt = existing.isEmpty ? text : existing + "\n" + text
+    }
+
     // MARK: Engine
 
     private var engineCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Engine").font(.headline)
-            HStack(spacing: 8) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3),
+                spacing: 8
+            ) {
                 ForEach(engines, id: \.id) { engine in
                     engineButton(engine)
                 }
@@ -221,8 +252,14 @@ struct StudioView: View {
             return "Thickness follows brightness. Print vertically and backlight it."
         case "procedural":
             return "A local SDF library turns words into vases, gears, robots, planets and other watertight forms."
+        case "designer":
+            return "Asks your OpenAI-compatible model for a safe signed-distance shape, then builds it locally. Falls back to the procedural library when no model is configured."
+        case "cloud":
+            return "Sends the photo to fal.ai or Replicate with your key and downloads a mesh. Add a key in Settings first; provider credits apply."
         case "import":
             return "Loads a 3D file, repairs it, keeps millimetres and writes the formats you pick."
+        case "command":
+            return "Runs your own local 3D command with {input}, {prompt}, {output} and {jobdir} placeholders. Set the command in Settings."
         default:
             return store.ai3dReady
                 ? "Auto: a photo becomes a full 3D reconstruction, a mesh is converted, and text becomes a sculpture."

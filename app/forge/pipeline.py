@@ -344,11 +344,18 @@ def run_generation(job_id: str, manager: Any) -> None:
         if opts.get("repair", True):
             stage(62, "Repairing the mesh")
             mesh = clean_mesh(mesh, fill=True, fix=True, merge=True, remove_small=False)
-        if opts.get("watertight") and not mesh.is_watertight:
+        # Generated meshes (AI 3D, relief, cloud) must be printable. Open or
+        # multi-shell model output is sealed automatically with a voxel remesh.
+        # Imported 3D files keep their exact geometry unless the user asks for it.
+        auto_seal = engine not in {"import"} and not mesh.is_watertight
+        if (opts.get("watertight") or auto_seal) and not mesh.is_watertight:
             stage(66, "Solidifying a watertight shell")
             try:
                 mesh = make_watertight(mesh, resolution=int(opts.get("voxel_resolution") or 180))
-                log("Mesh solidified with a voxel remesh.")
+                if auto_seal:
+                    log("The generated surface had open edges; sealed it with a voxel remesh for printing.")
+                else:
+                    log("Mesh solidified with a voxel remesh.")
             except Exception as exc:
                 log(f"Watertight remesh skipped: {exc}", "warn")
         if opts.get("smooth"):

@@ -11,6 +11,13 @@ struct SettingsView: View {
     @State private var depthDir: String = ""
     @State private var blenderPath: String = ""
     @State private var saved = false
+    @State private var llmBase: String = ""
+    @State private var llmModel: String = ""
+    @State private var llmKey: String = ""
+    @State private var falKey: String = ""
+    @State private var replicateToken: String = ""
+    @State private var commandTemplate: String = ""
+    @State private var servicesSaved = false
 
     var body: some View {
         ScrollView {
@@ -25,6 +32,7 @@ struct SettingsView: View {
 
                 statusCard
                 modelsCard
+                optionalServicesCard
                 pathsCard
                 aboutCard
             }
@@ -167,6 +175,102 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Optional AI, cloud and custom engine settings
+
+    private var optionalServicesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Optional AI & cloud").font(.headline)
+            Text("Everything local works without keys. Keys are stored in the engine's local config file (mode 600) and are never shown again after saving.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("OpenAI-compatible base URL (AI designer, file descriptions)")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("https://api.openai.com/v1", text: $llmBase)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Base URL of any OpenAI-compatible API, including local Ollama at http://127.0.0.1:11434/v1")
+                Text("Model").font(.caption).foregroundStyle(.secondary)
+                TextField("gpt-4o-mini", text: $llmModel)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Chat and vision model name used for the AI designer and file descriptions")
+                Text("LLM API key \(keyState("llm_api_key_set"))")
+                    .font(.caption).foregroundStyle(.secondary)
+                SecureField("Leave blank to keep the saved key", text: $llmKey)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("API key for the OpenAI-compatible server; leave blank to keep the saved key")
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("fal.ai API key \(keyState("fal_key_set"))")
+                    .font(.caption).foregroundStyle(.secondary)
+                SecureField("Leave blank to keep the saved key", text: $falKey)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("API key for the optional Cloud 3D engine on fal.ai")
+                Text("Replicate token \(keyState("replicate_token_set"))")
+                    .font(.caption).foregroundStyle(.secondary)
+                SecureField("Leave blank to keep the saved token", text: $replicateToken)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("API token for the optional Cloud 3D engine on Replicate")
+                Text("Custom engine command template")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("python /path/to/generator.py --image {input} --out {output}", text: $commandTemplate)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Shell command run locally by the Custom engine; placeholders {input}, {prompt}, {output} and {jobdir} are shell-quoted")
+                Text("Add {prompt} or {jobdir} if needed. The command must write a mesh to {output}.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            HStack {
+                if servicesSaved {
+                    Text("Saved.").font(.caption).foregroundStyle(.green)
+                }
+                Spacer()
+                Button("Save AI & cloud settings") {
+                    Task { await saveOptionalServices() }
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Save the optional LLM, fal.ai, Replicate and custom command settings")
+            }
+        }
+        .padding(18)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func keyState(_ flag: String) -> String {
+        ((store.config[flag] as? Bool) == true) ? "(saved)" : "(not set)"
+    }
+
+    private func saveOptionalServices() async {
+        let trim: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var updates: [String: Any] = [:]
+        if !trim(llmBase).isEmpty { updates["llm_base_url"] = trim(llmBase) }
+        if !trim(llmModel).isEmpty {
+            updates["llm_model"] = trim(llmModel)
+            updates["llm_vision_model"] = trim(llmModel)
+        }
+        if !trim(llmKey).isEmpty { updates["llm_api_key"] = trim(llmKey) }
+        if !trim(falKey).isEmpty { updates["fal_key"] = trim(falKey) }
+        if !trim(replicateToken).isEmpty { updates["replicate_token"] = trim(replicateToken) }
+        // The command template is always saved so an empty field clears it.
+        updates["command_template"] = trim(commandTemplate)
+        await store.saveConfig(updates)
+        llmKey = ""
+        falKey = ""
+        replicateToken = ""
+        servicesSaved = true
+    }
+
     // MARK: Paths
 
     private var pathsCard: some View {
@@ -276,6 +380,9 @@ struct SettingsView: View {
         sf3dDir = store.config["sf3d_dir"] as? String ?? ""
         clipFile = store.config["sf3d_clip_file"] as? String ?? ""
         depthDir = store.config["depth_dir"] as? String ?? ""
+        llmBase = store.config["llm_base_url"] as? String ?? ""
+        llmModel = store.config["llm_model"] as? String ?? ""
+        commandTemplate = store.config["command_template"] as? String ?? ""
         if let ai = store.capabilities["ai3d"] as? [String: Any] {
             if sf3dDir.isEmpty { sf3dDir = ai["dir"] as? String ?? "" }
             if clipFile.isEmpty { clipFile = ai["clip"] as? String ?? "" }

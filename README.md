@@ -182,8 +182,8 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 
 ## Engines
 
-- **Auto** — reads the inputs: a mesh becomes a conversion, an image becomes AI 3D when the weights are installed (otherwise a relief), a video becomes a relief, audio becomes a prompt, text becomes a procedural form. Type “lithophane” to force a backlit thickness model.
-- **Photo → 3D model (local AI)** — Stable Fast 3D rebuilds the subject of a photo as a textured mesh on the Mac GPU (MPS), removing the background automatically.
+- **Auto** — reads the inputs: a mesh becomes a conversion, an image becomes AI 3D when the weights are installed (otherwise a relief), a video uses its best keyframe (AI 3D when installed, otherwise a relief), audio becomes a prompt, text becomes a procedural form. Type “lithophane” to force a backlit thickness model.
+- **Photo → 3D model (local AI)** — Stable Fast 3D rebuilds the subject of a photo as a mesh on the Mac GPU (MPS) and removes the background automatically. When the model output has open edges, 3DAI seals it with a voxel remesh so the print files are watertight; this sealing removes the photo texture.
 - **Photo relief** — heightfield plaque from image brightness or real monocular depth, rectangle or round, with frame and base.
 - **Lithophane** — thickness follows brightness; print vertically against a light.
 - **Procedural** — local signed-distance library of 22 printable forms, watertight after a print transform.
@@ -202,10 +202,10 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 - **Native app signing.** The macOS app is built locally with ad-hoc signing and is not notarized. macOS Gatekeeper may warn on another computer. Developer ID signing, notarization and a packaged `.dmg`/`.zip` release are still needed.
 - **Windows and Linux.** There is no native desktop shell for Windows or Linux yet. Only the Pinokio / web path works there.
 - **Blender-dependent formats.** DAE, FBX and BLEND import/export require a working Blender install and its bundled Python. If Blender is missing or broken, those formats are hidden or return an error.
-- **Cloud generators** depend on the provider, model version and credits, and their meshes are not guaranteed to be watertight. They need live testing with each provider.
+- **Cloud generators** depend on the provider, model version and credits. Open cloud meshes are sealed with the same automatic voxel remesh, but the cloud engines still need live testing with each provider.
 - **Voice transcription** varies by browser and OS. Web Speech is not available in every browser; the recorder fallback needs an OpenAI-compatible key or a local transcription command. Native dictation permissions and languages need more testing.
 - **Spatial photos are stereo renders** of the model, not Apple spatial-camera HEIC captures. A true MV-HEVC spatial video export is not implemented.
-- **STL / 3MF / OBJ / PLY exports drop colors and textures.** Only GLB/glTF keep textures from the AI image → 3D engine.
+- **AI-sealed meshes lose their photo texture.** STL, 3MF, OBJ and PLY never carry textures. Local AI image → 3D output is also voxel-sealed for printing, so its GLB preview is untextured too. A watertight retopology pass that keeps the texture is still needed.
 - **Performance.** Reliefs, lithophanes, procedural forms, conversions and stereo renders run on the CPU. High resolutions and large meshes are slow. There is no GPU acceleration outside SF3D/Depth Anything.
 - **Pinokio scripts are secondary.** They are kept for convenience; the native macOS app is the main path and has had less testing in Pinokio since the native rewrite.
 - **End-to-end UI testing.** Automated checks cover the Python engine, exports, spatial renderer and app packaging. Manual testing of every button in the macOS app and in every browser/phone/headset combination is incomplete.

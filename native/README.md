@@ -48,15 +48,23 @@ Settings; it is also where every job, export and stereo pair is written.
 ## What it does
 
 - **Studio** — drop a photo, video, audio clip or 3D file, type or dictate a prompt,
-  pick an engine, choose formats and generate. `⌘↩` generates.
+  and use **Describe** to turn the first attached reference (photo, video or 3D file)
+  into prompt text. Pick one of nine engines, choose formats and generate. `⌘↩`
+  generates.
 - **Library** — 3D preview (SceneKit, from a USDZ the app exports on demand), print
   report, extra exports, stereo/spatial pack, files, logs, delete.
-- **Convert** — any 3D format in, any format out.
-- **Settings** — engine path, data folder, local model paths, about and credits.
+- **Convert** — any 3D format in, any format out. Options include **Resize to the
+  Studio size** (millimetres), solidify watertight, smooth, and **Open in Library**.
+- **Settings** — engine path, data folder, local model paths, optional AI and cloud
+  keys (OpenAI-compatible LLM, fal.ai, Replicate), custom engine command template,
+  about and credits.
 
-Engines: local Stable Fast 3D image → 3D, photo reliefs (brightness or AI depth),
-lithophanes, procedural forms, cloud image → 3D (needs a key), custom command, and
-import/convert. Everything except the cloud engine runs offline.
+Engines: Auto, local Stable Fast 3D image → 3D, photo reliefs (brightness or AI
+depth), lithophanes, procedural forms, AI designer (needs an LLM), cloud image →
+3D (needs a key), custom command, and import/convert. Everything except the cloud,
+AI designer and custom command engines runs offline. Generated meshes with open
+edges are sealed automatically with a voxel remesh so the print files are
+watertight.
 
 ## Local models
 
@@ -81,6 +89,10 @@ Closing the last window quits the app, which also stops the Python worker.
 
 - The app is ad-hoc signed and not notarized. Other Macs may show a Gatekeeper warning.
 - Blender must be installed for DAE, FBX and BLEND formats.
-- Local AI weights must be downloaded separately.
+- Local AI weights must be downloaded separately. Depth Anything V2 Small is only
+  used for optional AI-depth reliefs; photo reliefs work without it.
+- The AI designer needs an OpenAI-compatible endpoint and model. The cloud engine
+  needs a fal.ai or Replicate key and provider credits. The custom command engine
+  needs a command template. Set them in Settings → Optional AI & cloud.
 - The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.
