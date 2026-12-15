@@ -11,6 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 from .util import (
     CONFIG_PATH,
@@ -148,6 +149,53 @@ def value(name: str) -> Any:
     return _load_raw().get(name, DEFAULT_CONFIG.get(name))
 
 
+def is_local_base_url(base: str) -> bool:
+    """True when an OpenAI-compatible base URL points at this machine or LAN."""
+    host = (urlparse(base).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"} or host.startswith("127.") or host.endswith(".local")
+
+
+def transcription_status() -> Dict[str, Any]:
+    """Describe the speech-to-text fallback shown in Settings.
+
+    Order matches inputs.transcribe_audio: a local command first, then an
+    OpenAI-compatible endpoint from llm_base_url with llm_api_key (or any local
+    URL without a key). Secret values are never included in this result.
+    """
+    custom = str(value("transcribe_cmd") or "").strip()
+    base = str(value("llm_base_url") or "").rstrip("/")
+    key = secret("llm_api_key")
+    model = str(value("transcribe_model") or "whisper-1")
+    if custom:
+        missing = "{input}" not in custom
+        return {
+            "ready": not missing,
+            "mode": "command",
+            "message": (
+                "Fallback not ready: the local transcription command must contain {input}."
+                if missing
+                else "Fallback ready: local transcription command."
+            ),
+        }
+    if base and (key or is_local_base_url(base)):
+        return {
+            "ready": True,
+            "mode": "api",
+            "message": f"Fallback ready: {base} (model {model}).",
+        }
+    if base and not key:
+        return {
+            "ready": False,
+            "mode": "none",
+            "message": "Fallback not set: add an LLM API key for the endpoint (or a local server URL), or add a local transcription command.",
+        }
+    return {
+        "ready": False,
+        "mode": "none",
+        "message": "Fallback not set: add a local transcription command or an LLM API key.",
+    }
+
+
 def public_config() -> Dict[str, Any]:
     config = _load_raw()
     public: Dict[str, Any] = {}
@@ -199,6 +247,7 @@ def capabilities() -> Dict[str, Any]:
         "cpus": os.cpu_count() or 1,
         "ai3d": ai3d,
         "depth": depth_status,
+        "transcription": transcription_status(),
     }
 
 

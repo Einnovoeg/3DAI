@@ -148,19 +148,26 @@ struct StudioView: View {
                 .buttonStyle(.bordered)
                 .disabled(store.attached.isEmpty || describing)
                 .help(store.attached.isEmpty
-                      ? "Attach a photo, video or 3D file first, then describe it into the prompt"
-                      : "Describe \(store.attached[0].lastPathComponent) and add it to the prompt")
+                      ? "Attach a photo, video, audio clip or 3D file first, then describe it into the prompt"
+                      : "Describe or transcribe \(store.attached[0].lastPathComponent) and add it to the prompt")
                 Button {
-                    dictation.toggle { text in
-                        store.prompt = (store.prompt.isEmpty ? "" : store.prompt + " ") + text
-                    }
+                    dictation.toggle(
+                        onText: { text in
+                            let existing = store.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                            store.prompt = existing.isEmpty ? text : existing + " " + text
+                        },
+                        transcribe: { url in try await store.transcribe(file: url) }
+                    )
                 } label: {
-                    Label(dictation.isRecording ? "Listening…" : "Speak",
+                    Label(dictation.isRecording ? "Listening…" : (dictation.isTranscribing ? "Transcribing…" : "Speak"),
                           systemImage: dictation.isRecording ? "waveform" : "mic")
                 }
                 .buttonStyle(.bordered)
                 .tint(dictation.isRecording ? .red : nil)
-                .help("Dictate the prompt with on-device speech recognition")
+                .disabled(store.state != .ready || dictation.isTranscribing)
+                .help(dictation.isRecording
+                      ? "Stop recording and put the spoken prompt into the text box"
+                      : "Speak your prompt. Apple Speech runs live; the recorded audio uses the engine fallback when Apple Speech is off or gives no text.")
             }
             ZStack(alignment: .topLeading) {
                 if store.prompt.isEmpty {
@@ -178,9 +185,44 @@ struct StudioView: View {
             }
             .padding(8)
             .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if dictation.isRecording {
+                    Image(systemName: "waveform")
+                        .foregroundStyle(.red)
+                        .font(.caption)
+                    ProgressView(value: dictation.level)
+                        .frame(width: 72)
+                        .tint(.red)
+                        .help("Microphone input level")
+                }
+                if let message = dictation.message {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Voice settings…") { store.section = .settings }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help("Open Settings → Voice & transcription to set a fallback transcriber")
+                } else {
+                    Text(dictation.status.isEmpty ? voiceHint : dictation.status)
+                        .font(.caption)
+                        .foregroundStyle(dictation.status.isEmpty ? .tertiary : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .padding(18)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// One-line description of what the Speak button will do right now.
+    private var voiceHint: String {
+        if store.transcriptionReady {
+            return "Voice: Apple Speech when allowed; \(store.transcriptionMessage)"
+        }
+        return "Voice: Apple Speech when allowed. Fallback not set — add a local command or LLM API key in Settings → Voice & transcription."
     }
 
     /// Describe the first attached reference file with the engine and append it to the prompt.

@@ -8,7 +8,6 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
 
 import httpx
 import numpy as np
@@ -268,6 +267,12 @@ def transcribe_audio(path: str | Path) -> str:
     path = Path(path)
     custom = str(config.value("transcribe_cmd") or "").strip()
     if custom:
+        if "{input}" not in custom:
+            raise UserError(
+                "The local transcription command must contain the {input} placeholder. "
+                "Open Settings → Voice & transcription and add {input}, for example: "
+                "whisper-cli -m model.bin -f {input} -nt"
+            )
         command = custom.replace("{input}", shlex.quote(str(path)))
         proc = run_process(command, timeout=600, shell=True)
         if proc.returncode != 0:
@@ -281,16 +286,15 @@ def transcribe_audio(path: str | Path) -> str:
     key = config.secret("llm_api_key")
     if not base:
         raise UserError(
-            "Voice transcription is not configured. Add an OpenAI-compatible endpoint in "
-            "Settings, or use the microphone button (browser dictation) instead."
+            "Voice transcription is not configured. Open Settings → Voice & transcription "
+            "and add a local transcription command or an OpenAI-compatible endpoint and key, "
+            "or type the prompt instead."
         )
-    host = (urlparse(base).hostname or "").lower()
-    local = host in {"localhost", "127.0.0.1", "::1"} or host.startswith("127.") or host.endswith(".local")
-    if not key and not local:
+    if not key and not config.is_local_base_url(base):
         raise UserError(
-            "Voice transcription needs an API key for this endpoint. Add one in Settings, "
-            "point the base URL at a local server such as Ollama, or use the microphone "
-            "button for browser dictation."
+            "Voice transcription needs an API key for this endpoint. Open Settings → Voice & "
+            "transcription and add an LLM API key, point the base URL at a local server "
+            "(for example http://127.0.0.1:11434/v1), or add a local transcription command."
         )
     headers = {}
     if key:
@@ -312,7 +316,7 @@ def transcribe_audio(path: str | Path) -> str:
     except httpx.TimeoutException as exc:
         raise UserError(
             "The transcription endpoint timed out. Check the base URL and network, try a "
-            "shorter clip, or use the microphone button for browser dictation."
+            "shorter clip, or add a local transcription command in Settings → Voice & transcription."
         ) from exc
     except httpx.HTTPStatusError as exc:
         snippet = ""
@@ -325,7 +329,7 @@ def transcribe_audio(path: str | Path) -> str:
         ) from exc
     except Exception as exc:
         raise UserError(f"Could not transcribe audio: {exc}") from exc
-    raise UserError("The transcription service returned no text.")
+    raise UserError("The transcription service returned no text. Speak longer, check the transcription settings, or type the prompt.")
 
 
 _BASIC_COLORS = {

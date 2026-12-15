@@ -61,6 +61,12 @@ final class EngineStore: ObservableObject {
     var depthReady: Bool {
         ((capabilities["depth"] as? [String: Any])?["ready"] as? Bool) ?? false
     }
+    /// Fallback speech-to-text state reported by the engine (local command or LLM endpoint).
+    var transcription: [String: Any] { (capabilities["transcription"] as? [String: Any]) ?? [:] }
+    var transcriptionReady: Bool { (transcription["ready"] as? Bool) ?? false }
+    var transcriptionMessage: String {
+        (transcription["message"] as? String) ?? "Checking the speech fallback…"
+    }
 
     var selectedJob: Job? { jobs.first { $0.id == selectedJobID } }
 
@@ -320,6 +326,14 @@ final class EngineStore: ObservableObject {
         } catch {
             appendLog("USDZ preview failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Send a recorded WAV file to the engine fallback transcriber.
+    /// The engine uses the local command or OpenAI-compatible endpoint from Settings.
+    func transcribe(file: URL) async throws -> String {
+        let result = try await client.call("transcribe", ["path": file.path])
+        if let dict = result as? [String: Any], let text = dict["text"] as? String { return text }
+        return (result as? String) ?? ""
     }
 
     func describe(file: URL) async -> String? {

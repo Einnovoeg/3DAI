@@ -18,6 +18,10 @@ struct SettingsView: View {
     @State private var replicateToken: String = ""
     @State private var commandTemplate: String = ""
     @State private var servicesSaved = false
+    @State private var transcribeModel: String = ""
+    @State private var transcribeCmd: String = ""
+    @State private var voiceSaved = false
+    @State private var voiceError: String?
 
     var body: some View {
         ScrollView {
@@ -32,6 +36,7 @@ struct SettingsView: View {
 
                 statusCard
                 modelsCard
+                voiceCard
                 optionalServicesCard
                 pathsCard
                 aboutCard
@@ -175,6 +180,92 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Voice and transcription
+
+    private var voiceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Voice & transcription").font(.headline)
+            Text("Speak in Studio uses Apple Speech on this Mac first (needs Microphone and Speech Recognition permission; no key). The same recording is also saved as a temporary WAV. If Apple Speech is off, gives no text, or fails, Studio sends the WAV to the engine fallback below. Audio is deleted after transcription.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: store.transcriptionReady ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(store.transcriptionReady ? Color.green : Color.orange)
+                    .font(.caption)
+                Text(store.transcriptionMessage)
+                    .font(.caption)
+                    .foregroundStyle(store.transcriptionReady ? Color(nsColor: .secondaryLabelColor) : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .help("Current state of the fallback speech-to-text backend")
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Local transcription command (offline, tried first)")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("whisper-cli -m /path/ggml-base.bin -f {input} -nt", text: $transcribeCmd)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Local command that transcribes the WAV file at {input} and prints the text to stdout")
+                Text("Must contain {input}. The command prints the prompt text to stdout, for example whisper.cpp, faster-whisper or a custom script. Quote paths that contain spaces, like any shell command.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Transcription model (OpenAI-compatible endpoint fallback)")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("whisper-1", text: $transcribeModel)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Model name sent to the OpenAI-compatible /audio/transcriptions endpoint")
+                Text("The API fallback uses the base URL and LLM API key from Optional AI & cloud below. Leave the local command empty to use it. If neither is set, Studio shows a clear message and links back here.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let voiceError {
+                Text(voiceError)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if voiceSaved {
+                    Text("Saved.").font(.caption).foregroundStyle(.green)
+                }
+                Spacer()
+                Button("Save voice settings") {
+                    Task { await saveVoiceSettings() }
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Save the local transcription command and transcription model")
+            }
+        }
+        .padding(18)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func saveVoiceSettings() async {
+        let trim: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let command = trim(transcribeCmd)
+        if !command.isEmpty && !command.contains("{input}") {
+            voiceError = "The local command must contain the {input} placeholder."
+            voiceSaved = false
+            return
+        }
+        voiceError = nil
+        let model = trim(transcribeModel).isEmpty ? "whisper-1" : trim(transcribeModel)
+        // The command is always saved so an empty field clears it and re-enables the API fallback.
+        await store.saveConfig([
+            "transcribe_cmd": command,
+            "transcribe_model": model
+        ])
+        transcribeCmd = command
+        transcribeModel = model
+        voiceSaved = true
+    }
+
     // MARK: Optional AI, cloud and custom engine settings
 
     private var optionalServicesCard: some View {
@@ -186,7 +277,7 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("OpenAI-compatible base URL (AI designer, file descriptions)")
+                Text("OpenAI-compatible base URL (AI designer, file descriptions, voice transcription)")
                     .font(.caption).foregroundStyle(.secondary)
                 TextField("https://api.openai.com/v1", text: $llmBase)
                     .textFieldStyle(.roundedBorder)
@@ -197,7 +288,7 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11, design: .monospaced))
                     .help("Chat and vision model name used for the AI designer and file descriptions")
-                Text("LLM API key \(keyState("llm_api_key_set"))")
+                Text("LLM API key \(keyState("llm_api_key_set")) — also used for voice transcription")
                     .font(.caption).foregroundStyle(.secondary)
                 SecureField("Leave blank to keep the saved key", text: $llmKey)
                     .textFieldStyle(.roundedBorder)
@@ -383,6 +474,8 @@ struct SettingsView: View {
         llmBase = store.config["llm_base_url"] as? String ?? ""
         llmModel = store.config["llm_model"] as? String ?? ""
         commandTemplate = store.config["command_template"] as? String ?? ""
+        transcribeModel = store.config["transcribe_model"] as? String ?? "whisper-1"
+        transcribeCmd = store.config["transcribe_cmd"] as? String ?? ""
         if let ai = store.capabilities["ai3d"] as? [String: Any] {
             if sf3dDir.isEmpty { sf3dDir = ai["dir"] as? String ?? "" }
             if clipFile.isEmpty { clipFile = ai["clip"] as? String ?? "" }

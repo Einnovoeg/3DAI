@@ -48,16 +48,17 @@ Settings; it is also where every job, export and stereo pair is written.
 ## What it does
 
 - **Studio** — drop a photo, video, audio clip or 3D file, type or dictate a prompt,
-  and use **Describe** to turn the first attached reference (photo, video or 3D file)
-  into prompt text. Pick one of nine engines, choose formats and generate. `⌘↩`
-  generates.
+  and use **Describe** to turn the first attached reference (photo, video, audio clip
+  or 3D file) into prompt text. **Speak** records your voice, shows a level bar and
+  fills the prompt with the transcript. Pick one of nine engines, choose formats and
+  generate. `⌘↩` generates.
 - **Library** — 3D preview (SceneKit, from a USDZ the app exports on demand), print
   report, extra exports, stereo/spatial pack, files, logs, delete.
 - **Convert** — any 3D format in, any format out. Options include **Resize to the
   Studio size** (millimetres), solidify watertight, smooth, and **Open in Library**.
-- **Settings** — engine path, data folder, local model paths, optional AI and cloud
-  keys (OpenAI-compatible LLM, fal.ai, Replicate), custom engine command template,
-  about and credits.
+- **Settings** — engine path, data folder, local model paths, **Voice & transcription**
+  fallback settings, optional AI and cloud keys (OpenAI-compatible LLM, fal.ai,
+  Replicate), custom engine command template, about and credits.
 
 Engines: Auto, local Stable Fast 3D image → 3D, photo reliefs (brightness or AI
 depth), lithophanes, procedural forms, AI designer (needs an LLM), cloud image →
@@ -65,6 +66,34 @@ depth), lithophanes, procedural forms, AI designer (needs an LLM), cloud image �
 AI designer and custom command engines runs offline. Generated meshes with open
 edges are sealed automatically with a voxel remesh so the print files are
 watertight.
+
+## Voice prompts
+
+1. In **Studio**, click **Speak**. macOS asks for **Microphone** and **Speech
+   Recognition** permission the first time. Both descriptions are in Info.plist;
+   the app is not sandboxed, so no extra entitlement is needed.
+2. Speak, then click **Speak** again to stop.
+3. The microphone tap feeds Apple Speech (`SFSpeechRecognizer`) live when it is
+   authorized and available, with on-device recognition when supported. At the
+   same time `VoiceAudio.swift` writes the audio to a temporary 16 kHz mono
+   16-bit WAV file.
+4. If the live transcript is empty, Apple Speech is denied or unavailable, or
+   recognition fails, the WAV is sent to the engine's `transcribe` command:
+   - a **local transcription command** with `{input}` is tried first (for example
+     `whisper-cli -m /path/ggml-base.en.bin -f {input} -nt`); it must print the
+     text to stdout;
+   - otherwise an **OpenAI-compatible endpoint** (`llm_base_url`,
+     `llm_api_key`, `transcribe_model`) is used via `/audio/transcriptions`.
+5. The transcript is added to the prompt. **Generate** then makes a watertight
+   STL and the other chosen formats.
+
+The state of the fallback is shown in **Settings → Voice & transcription**
+(green check = ready, orange warning = not set or missing `{input}`). If Apple
+Speech and the fallback both fail, Studio shows the reason and a **Voice
+settings…** link. Temporary recordings are deleted after transcription.
+
+Apple Speech needs no key. Without Apple Speech permission, configure a fallback
+in Settings; the app does not import any speech model itself.
 
 ## Local models
 
@@ -94,5 +123,10 @@ Closing the last window quits the app, which also stops the Python worker.
 - The AI designer needs an OpenAI-compatible endpoint and model. The cloud engine
   needs a fal.ai or Replicate key and provider credits. The custom command engine
   needs a command template. Set them in Settings → Optional AI & cloud.
+- Voice prompts need a working microphone and approval of the macOS Microphone and
+  Speech Recognition prompts. Apple Speech availability, accents, languages and
+  on-device models vary by Mac. The offline fallback needs a separately installed
+  command such as whisper.cpp or faster-whisper. Live microphone capture and Apple
+  Speech have not been tested automatically; see the main README for details.
 - The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.

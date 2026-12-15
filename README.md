@@ -20,7 +20,7 @@ Everything runs on your computer. Files, models and API keys stay local. Cloud e
 | Input | What 3DAI makes |
 | --- | --- |
 | Text prompt | A printable procedural sculpture from a local library of 22 forms (vase, planter, gear, medallion, ring, bowl, cup, box, robot, chess piece, tower, planet, molecule, lattice, coral, abstract blob, table, bust, trophy and more), or an AI-designed signed-distance shape. |
-| Voice | Dictated in the browser with the Web Speech API (or recorded and transcribed by your OpenAI-compatible endpoint / local command), or dictated on-device in the macOS app. |
+| Voice | In the native macOS app, **Speak** uses Apple Speech live and falls back to the recorded WAV through a local transcription command or an OpenAI-compatible `/audio/transcriptions` endpoint. In the Web Studio, dictated with the Web Speech API (or recorded and sent to the same engine fallback). |
 | Image | A relief plaque, a lithophane, or a full textured 3D mesh with the local Stable Fast 3D engine. |
 | Video | Keyframes are extracted with ffmpeg, the best frame is chosen automatically, then it becomes a photo relief. |
 | Audio | Transcribed, then treated as a typed prompt. |
@@ -63,9 +63,20 @@ The native app uses these tabs:
 - **Studio** — drop photos, video, audio or 3D files, type or dictate a prompt, pick an engine, detail, size and export formats, then generate (`⌘↩`).
 - **Library** — 3D preview, print report, extra exports, stereo/spatial pack, files, logs and delete.
 - **Convert** — any supported 3D format in, any format out.
-- **Settings** — engine folder, job data folder, local model paths.
+- **Settings** — engine folder, job data folder, local model paths, optional AI/cloud keys, and **Voice & transcription** fallback settings.
 
 Closing the last window quits the app and stops the Python worker.
+
+### Voice prompts (native macOS app)
+
+1. Open **Studio** and click **Speak**. Grant **Microphone** and **Speech Recognition** access when macOS asks.
+2. Speak the prompt, then click **Speak** again to stop. A small level bar shows microphone input.
+3. Apple Speech fills the prompt live when it is available (on-device when the Mac supports it; no key needed). The same microphone tap also writes a temporary 16 kHz mono WAV file. If Apple Speech is off, denied, gives no text, or fails, the app sends that WAV to the engine fallback:
+   - **Local transcription command** (tried first): any command with the `{input}` placeholder (for example `whisper-cli -m /path/ggml-base.en.bin -f {input} -nt`). It must print the prompt text to stdout. Quote paths that contain spaces.
+   - **OpenAI-compatible transcription endpoint**: `POST {llm_base_url}/audio/transcriptions` with the `llm_api_key` and `transcribe_model` (for example `whisper-1`, or a local server URL with no key).
+4. The transcript goes into the prompt text box. Click **Generate** to make a watertight, printable STL (and any other chosen formats).
+
+Set the fallback in **Settings → Voice & transcription**. The card shows whether a fallback is ready or not set. If Apple Speech and the fallback are both unavailable, Studio shows an orange message and a **Voice settings…** link instead of failing silently. Temporary recordings are deleted after transcription. You can also attach an audio clip and click **Describe** to transcribe it into the prompt. No speech model is bundled; Apple Speech is part of macOS, and a local transcription tool must be installed separately.
 
 ---
 
@@ -147,6 +158,7 @@ The Python packages are installed into the app's `env/` folder. The `env/` folde
 | Blender 3.6+ (or 4.x) | DAE, FBX and BLEND import/export |
 | `cloudflared` | Optional HTTPS tunnel for headsets and phones |
 | Xcode 16+ and `xcodegen` | Building the native macOS app (macOS only) |
+| whisper.cpp (`whisper-cli`) or faster-whisper | Optional offline transcription command for the voice fallback |
 
 ### Optional local models
 
@@ -175,6 +187,10 @@ Everything local works without keys. Add these in **Settings** only if you want 
 | Cloud image → 3D (Replicate) | `replicate_token` | `REPLICATE_API_TOKEN` |
 | AI designer, vision descriptions, voice transcription | `llm_api_key` | `OPENAI_API_KEY` |
 | Any OpenAI-compatible server | `llm_base_url` | `OPENAI_BASE_URL` |
+| Voice transcription model | `transcribe_model` | — |
+| Offline voice transcription command | `transcribe_cmd` | — |
+
+For `transcribe_cmd`, `{input}` is replaced with the shell-quoted WAV file path; the command prints the prompt text to stdout. If both a local command and an API key are set, the local command is tried first.
 
 Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Application Support/3DAI/data/` for the native app) and are never returned by the API.
 
@@ -203,7 +219,7 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 - **Windows and Linux.** There is no native desktop shell for Windows or Linux yet. Only the Pinokio / web path works there.
 - **Blender-dependent formats.** DAE, FBX and BLEND import/export require a working Blender install and its bundled Python. If Blender is missing or broken, those formats are hidden or return an error.
 - **Cloud generators** depend on the provider, model version and credits. Open cloud meshes are sealed with the same automatic voxel remesh, but the cloud engines still need live testing with each provider.
-- **Voice transcription** varies by browser and OS. Web Speech is not available in every browser; the recorder fallback needs an OpenAI-compatible key or a local transcription command. Native dictation permissions and languages need more testing.
+- **Voice transcription.** The native app uses Apple Speech live and falls back to the recorded WAV through a local transcription command or an OpenAI-compatible endpoint. Automated checks cover the WAV recorder/converter, the engine fallback with sample speech plus a mock local recognizer and a mock endpoint, and the text → watertight STL step. Live microphone capture and Apple Speech still need a person to approve the macOS permissions and speak into a microphone; they are not covered by automated tests. Speech availability, languages and on-device models vary by Mac. No speech model is bundled, so the offline fallback needs a tool such as whisper.cpp or faster-whisper installed separately. Web Studio voice varies by browser and OS; Web Speech is not available in every browser, and its recorder fallback needs an OpenAI-compatible key or a local transcription command.
 - **Spatial photos are stereo renders** of the model, not Apple spatial-camera HEIC captures. A true MV-HEVC spatial video export is not implemented.
 - **AI-sealed meshes lose their photo texture.** STL, 3MF, OBJ and PLY never carry textures. Local AI image → 3D output is also voxel-sealed for printing, so its GLB preview is untextured too. A watertight retopology pass that keeps the texture is still needed.
 - **Performance.** Reliefs, lithophanes, procedural forms, conversions and stereo renders run on the CPU. High resolutions and large meshes are slow. There is no GPU acceleration outside SF3D/Depth Anything.
