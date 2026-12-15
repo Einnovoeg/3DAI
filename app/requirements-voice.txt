@@ -1,0 +1,8 @@
+# Optional offline voice-prompt fallback (used by app/voice_fallback.py).
+# Needs no API key. Install inside the engine environment:
+#   app/env/bin/python -m pip install -r app/requirements-voice.txt
+# Then download the model once while online:
+#   app/env/bin/python app/voice_fallback.py --download
+# av 19 removed the metadata_errors argument used by faster-whisper 1.2.
+faster-whisper>=1.2,<2
+av>=11,<19

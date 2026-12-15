@@ -150,6 +150,7 @@ struct StudioView: View {
                 .help(store.attached.isEmpty
                       ? "Attach a photo, video, audio clip or 3D file first, then describe it into the prompt"
                       : "Describe or transcribe \(store.attached[0].lastPathComponent) and add it to the prompt")
+                .accessibilityIdentifier("studio.describe")
                 Button {
                     dictation.toggle(
                         onText: { text in
@@ -168,6 +169,7 @@ struct StudioView: View {
                 .help(dictation.isRecording
                       ? "Stop recording and put the spoken prompt into the text box"
                       : "Speak your prompt. Apple Speech runs live; the recorded audio uses the engine fallback when Apple Speech is off or gives no text.")
+                .accessibilityIdentifier("studio.speak")
             }
             ZStack(alignment: .topLeading) {
                 if store.prompt.isEmpty {
@@ -182,6 +184,7 @@ struct StudioView: View {
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 74)
                     .help("Type what you want to make, or use Speak to dictate it")
+                    .accessibilityIdentifier("studio.prompt")
             }
             .padding(8)
             .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -200,16 +203,19 @@ struct StudioView: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("studio.voice-message")
                     Spacer(minLength: 0)
                     Button("Voice settings…") { store.section = .settings }
                         .buttonStyle(.link)
                         .font(.caption)
                         .help("Open Settings → Voice & transcription to set a fallback transcriber")
+                        .accessibilityIdentifier("studio.voice-settings")
                 } else {
                     Text(dictation.status.isEmpty ? voiceHint : dictation.status)
                         .font(.caption)
                         .foregroundStyle(dictation.status.isEmpty ? .tertiary : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("studio.voice-status")
                 }
             }
         }
@@ -411,6 +417,7 @@ struct StudioView: View {
             .controlSize(.large)
             .disabled(store.busy || store.state != .ready)
             .help("Create a 3D model from the prompt and attachments (⌘↩)")
+            .accessibilityIdentifier("studio.generate")
 
             Button("Clear") {
                 store.attached.removeAll()

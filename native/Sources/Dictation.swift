@@ -33,6 +33,18 @@ final class Dictation: ObservableObject {
     private var recorder: VoiceAudioRecorder?
     private var sink: ((String) -> Void)?
     private var transcriber: ((URL) async throws -> String)?
+    private var usingTestInput = false
+
+    /// Optional UI-test hook: when THREEDAI_VOICE_TEST_FILE names a WAV file,
+    /// Speak feeds that audio through the same WAV writer and fallback path
+    /// instead of the microphone. Automated tests use this to drive the real
+    /// control without a microphone permission prompt or a human voice. It is
+    /// inactive in normal use because the variable is not set.
+    private var testInputURL: URL? {
+        guard let path = ProcessInfo.processInfo.environment["THREEDAI_VOICE_TEST_FILE"],
+              !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path)
+    }
 
     /// Start or stop recording.
     /// - Parameters:
@@ -55,6 +67,11 @@ final class Dictation: ObservableObject {
     }
 
     private func start() async {
+        if let testFile = testInputURL {
+            startTestInput(testFile)
+            return
+        }
+        usingTestInput = false
         status = "Checking microphone permission…"
         let mic = await AVCaptureDevice.requestAccess(for: .audio)
         guard mic else {
@@ -154,20 +171,68 @@ final class Dictation: ObservableObject {
         }
     }
 
+    /// Feed a WAV file through `VoiceAudioRecorder` for UI tests.
+    /// The recorded copy is written to a new temporary WAV, then transcribed by
+    /// the engine fallback exactly like a real recording.
+    private func startTestInput(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            status = ""
+            message = "Voice test audio file was not found: \(url.path)"
+            return
+        }
+        do {
+            let source = try AVAudioFile(forReading: url)
+            let rec = VoiceAudioRecorder()
+            guard rec.open(inputFormat: source.processingFormat) else {
+                status = ""
+                message = "Could not start the audio recorder for the test input."
+                return
+            }
+            let chunk: AVAudioFrameCount = 4096
+            while source.framePosition < source.length {
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: chunk) else { break }
+                try source.read(into: buffer)
+                if buffer.frameLength == 0 { break }
+                rec.append(buffer)
+            }
+            recorder = rec
+            usingTestInput = true
+            isRecording = true
+            level = 0.25
+            status = "Listening… tap Speak again to stop."
+        } catch {
+            status = ""
+            message = "Could not read the voice test audio: \(error.localizedDescription)"
+        }
+    }
+
     /// Stop recording and hand the text to the prompt.
     func stop() {
         guard isRecording else { return }
+        let testMode = usingTestInput
+        usingTestInput = false
         isRecording = false
-        audio.inputNode.removeTap(onBus: 0)
-        if audio.isRunning { audio.stop() }
-        request?.endAudio()
-        task?.cancel()
+        if !testMode {
+            audio.inputNode.removeTap(onBus: 0)
+            if audio.isRunning { audio.stop() }
+            request?.endAudio()
+            task?.cancel()
+        }
         task = nil
         request = nil
         level = 0
 
         let recorded = recorder?.finish()
         recorder = nil
+        // UI tests can keep a copy of the captured WAV to inspect its format.
+        if testMode,
+           let keep = ProcessInfo.processInfo.environment["THREEDAI_VOICE_TEST_KEEP_WAV"],
+           !keep.isEmpty,
+           let recorded {
+            let destination = URL(fileURLWithPath: keep)
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.copyItem(at: recorded, to: destination)
+        }
         let live = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
 

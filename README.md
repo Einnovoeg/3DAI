@@ -76,7 +76,24 @@ Closing the last window quits the app and stops the Python worker.
    - **OpenAI-compatible transcription endpoint**: `POST {llm_base_url}/audio/transcriptions` with the `llm_api_key` and `transcribe_model` (for example `whisper-1`, or a local server URL with no key).
 4. The transcript goes into the prompt text box. Click **Generate** to make a watertight, printable STL (and any other chosen formats).
 
-Set the fallback in **Settings → Voice & transcription**. The card shows whether a fallback is ready or not set. If Apple Speech and the fallback are both unavailable, Studio shows an orange message and a **Voice settings…** link instead of failing silently. Temporary recordings are deleted after transcription. You can also attach an audio clip and click **Describe** to transcribe it into the prompt. No speech model is bundled; Apple Speech is part of macOS, and a local transcription tool must be installed separately.
+Set the fallback in **Settings → Voice & transcription**. The card shows whether a fallback is ready or not set. If Apple Speech and the fallback are both unavailable, Studio shows an orange message and a **Voice settings…** link instead of failing silently. Temporary recordings are deleted after transcription. You can also attach an audio clip and click **Describe** to transcribe it into the prompt. No speech model is bundled; Apple Speech is part of macOS, and the key-free offline fallback below needs a one-time package and model download.
+
+#### Key-free offline fallback (faster-whisper)
+
+3DAI includes `app/voice_fallback.py`, a small helper that runs faster-whisper on the CPU, needs no key and, after the model download, needs no network. Install it once in the engine environment and download the default `base` model (about 150 MB):
+
+```bash
+app/env/bin/python -m pip install -r app/requirements-voice.txt
+app/env/bin/python app/voice_fallback.py --download
+```
+
+Then enter this command in **Settings → Voice & transcription → Local transcription command** and press **Save voice settings** (quote paths that contain spaces):
+
+```text
+"<engine-folder>/env/bin/python" "<engine-folder>/voice_fallback.py" {input}
+```
+
+The same value can be set as `transcribe_cmd` in `config.json`. The helper prints only the transcript to stdout. The model lives in `~/Library/Application Support/3DAI/models/faster-whisper` unless `THREEDAI_VOICE_MODEL_DIR` is set; use `--model` or `THREEDAI_VOICE_MODEL` for another model (default `base`, multilingual; `tiny.en` is smaller). The `av<19` pin in `requirements-voice.txt` is needed because faster-whisper 1.2 uses an API removed in PyAV 19. A `whisper.cpp` command works too, for example `whisper-cli -m /path/ggml-base.en.bin -f {input} -nt`.
 
 ---
 
@@ -139,6 +156,13 @@ The engine listens on `127.0.0.1` only. There is no hosted service.
 | --- | --- |
 | `pywebview` | Desktop app window for `desktop.py` (optional) |
 
+`app/requirements-voice.txt` (optional key-free offline voice fallback):
+
+| Package | Purpose |
+| --- | --- |
+| `faster-whisper` | Offline speech-to-text used by `app/voice_fallback.py` |
+| `av` (>=11, <19) | Audio decoding for faster-whisper; pinned below 19 because faster-whisper 1.2 uses the older API |
+
 `app/requirements-local.txt` (optional local AI engines):
 
 | Package | Purpose |
@@ -169,6 +193,7 @@ These run offline and are **not bundled**. Download them yourself and set the pa
 | Stable Fast 3D (`stabilityai/stable-fast-3d`) | Local AI image → 3D | about 3.7 GB | `~/Library/Application Support/3DAI/models/stable-fast-3d` |
 | CLIP ViT-B/32 `laion2b_s34b_b79k` | Roughness/metallic prediction inside SF3D | about 577 MB | `~/Library/Application Support/3DAI/models/clip/open_clip_pytorch_model.bin` |
 | Depth Anything V2 Small | AI depth reliefs | about 95 MB | `~/Library/Application Support/3DAI/models/depth-anything` |
+| faster-whisper `base` (Systran) | Key-free offline voice fallback | about 150 MB | `~/Library/Application Support/3DAI/models/faster-whisper` |
 
 The Stable Fast 3D folder needs `config.yaml`, `model.safetensors` and `dinov2-large-config.json`. The Depth Anything V2 folder needs `config.json` and `model.safetensors` (or `weights.safetensors`). The vendored source code is in `app/vendor/sf3d`. After installing `app/requirements-local.txt`, build its two Metal helpers once from `app/vendor/sf3d`:
 
@@ -219,7 +244,7 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 - **Windows and Linux.** There is no native desktop shell for Windows or Linux yet. Only the Pinokio / web path works there.
 - **Blender-dependent formats.** DAE, FBX and BLEND import/export require a working Blender install and its bundled Python. If Blender is missing or broken, those formats are hidden or return an error.
 - **Cloud generators** depend on the provider, model version and credits. Open cloud meshes are sealed with the same automatic voxel remesh, but the cloud engines still need live testing with each provider.
-- **Voice transcription.** The native app uses Apple Speech live and falls back to the recorded WAV through a local transcription command or an OpenAI-compatible endpoint. Automated checks cover the WAV recorder/converter, the engine fallback with sample speech plus a mock local recognizer and a mock endpoint, and the text → watertight STL step. Live microphone capture and Apple Speech still need a person to approve the macOS permissions and speak into a microphone; they are not covered by automated tests. Speech availability, languages and on-device models vary by Mac. No speech model is bundled, so the offline fallback needs a tool such as whisper.cpp or faster-whisper installed separately. Web Studio voice varies by browser and OS; Web Speech is not available in every browser, and its recorder fallback needs an OpenAI-compatible key or a local transcription command.
+- **Voice transcription.** Proven in the installed native app with accessibility automation and a test-audio hook (a macOS `say` WAV, so no microphone permission was needed): Studio **Speak** was enabled, started capture and wrote a 2.85 s 16 kHz mono 16-bit WAV; without a fallback it showed the Settings guidance and the **Voice settings…** link, and the Settings card said "Fallback not set"; after configuring the key-free offline fallback (`app/voice_fallback.py` with real faster-whisper `base`), Studio showed "Fallback ready", transcribed the captured WAV into the prompt ("A twisted ceramic base with a honeycomb lattice."), and **Generate** produced a watertight 137,868-triangle STL (120 mm). Still not tested: live microphone capture and approval of the macOS Microphone and Speech Recognition prompts, Apple Speech recognition of a human voice, other languages/accents, and the OpenAI-compatible API fallback with a real user key (it was tested only with a local mock server). faster-whisper and its model are not bundled; install them with the one-time steps above. Web Studio voice varies by browser and OS; Web Speech is not available in every browser, and its recorder fallback needs an OpenAI-compatible key or a local transcription command.
 - **Spatial photos are stereo renders** of the model, not Apple spatial-camera HEIC captures. A true MV-HEVC spatial video export is not implemented.
 - **AI-sealed meshes lose their photo texture.** STL, 3MF, OBJ and PLY never carry textures. Local AI image → 3D output is also voxel-sealed for printing, so its GLB preview is untextured too. A watertight retopology pass that keeps the texture is still needed.
 - **Performance.** Reliefs, lithophanes, procedural forms, conversions and stereo renders run on the CPU. High resolutions and large meshes are slow. There is no GPU acceleration outside SF3D/Depth Anything.

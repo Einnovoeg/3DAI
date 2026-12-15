@@ -198,6 +198,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(store.transcriptionReady ? Color(nsColor: .secondaryLabelColor) : Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.voice-status")
             }
             .help("Current state of the fallback speech-to-text backend")
 
@@ -208,6 +209,7 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11, design: .monospaced))
                     .help("Local command that transcribes the WAV file at {input} and prints the text to stdout")
+                    .accessibilityIdentifier("settings.transcribe-cmd")
                 Text("Must contain {input}. The command prints the prompt text to stdout, for example whisper.cpp, faster-whisper or a custom script. Quote paths that contain spaces, like any shell command.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -218,6 +220,7 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11, design: .monospaced))
                     .help("Model name sent to the OpenAI-compatible /audio/transcriptions endpoint")
+                    .accessibilityIdentifier("settings.transcribe-model")
                 Text("The API fallback uses the base URL and LLM API key from Optional AI & cloud below. Leave the local command empty to use it. If neither is set, Studio shows a clear message and links back here.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -240,6 +243,7 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .help("Save the local transcription command and transcription model")
+                .accessibilityIdentifier("settings.save-voice")
             }
         }
         .padding(18)

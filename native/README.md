@@ -95,6 +95,52 @@ settings…** link. Temporary recordings are deleted after transcription.
 Apple Speech needs no key. Without Apple Speech permission, configure a fallback
 in Settings; the app does not import any speech model itself.
 
+### Key-free offline fallback (faster-whisper)
+
+`app/voice_fallback.py` is a small helper that runs faster-whisper on the CPU.
+It needs no API key and is offline after the one-time model download.
+
+1. Install the package and fetch the default `base` model (about 150 MB):
+
+   ```bash
+   cd app
+   env/bin/python -m pip install -r requirements-voice.txt
+   env/bin/python voice_fallback.py --download
+   ```
+
+2. In **Settings → Voice & transcription → Local transcription command**, enter
+   (quote paths that contain spaces):
+
+   ```text
+   "<engine-folder>/env/bin/python" "<engine-folder>/voice_fallback.py" {input}
+   ```
+
+   Press **Save voice settings**. The card turns green and shows
+   "Fallback ready: local transcription command."
+3. Speak or attach audio. The engine runs the helper and puts its stdout into
+   the prompt.
+
+The model is stored in `~/Library/Application Support/3DAI/models/faster-whisper`
+unless `THREEDAI_VOICE_MODEL_DIR` is set. `--model` / `THREEDAI_VOICE_MODEL`
+selects another model; `--download --model NAME` prepares it while online.
+`requirements-voice.txt` pins `av<19` because faster-whisper 1.2 does not work
+with PyAV 19.
+
+### Voice UI test hook
+
+Two environment variables let automated tests drive the real app without a
+macOS microphone permission or a human voice. They do nothing in normal use:
+
+- `THREEDAI_VOICE_TEST_FILE=/path/speech.wav` — **Speak** feeds that WAV through
+  `VoiceAudioRecorder` and the real fallback path instead of the microphone.
+- `THREEDAI_VOICE_TEST_KEEP_WAV=/path/captured.wav` — keeps a copy of the WAV
+  written by the capture path for inspection.
+
+Key controls expose accessibility identifiers: `studio.speak`, `studio.prompt`,
+`studio.voice-status`, `studio.voice-message`, `studio.voice-settings`,
+`studio.generate`, `settings.voice-status`, `settings.transcribe-cmd`,
+`settings.transcribe-model` and `settings.save-voice`.
+
 ## Local models
 
 The AI engines are optional. Without them the app still makes reliefs, lithophanes,
@@ -125,8 +171,10 @@ Closing the last window quits the app, which also stops the Python worker.
   needs a command template. Set them in Settings → Optional AI & cloud.
 - Voice prompts need a working microphone and approval of the macOS Microphone and
   Speech Recognition prompts. Apple Speech availability, accents, languages and
-  on-device models vary by Mac. The offline fallback needs a separately installed
-  command such as whisper.cpp or faster-whisper. Live microphone capture and Apple
-  Speech have not been tested automatically; see the main README for details.
+  on-device models vary by Mac. The key-free offline fallback needs the one-time
+  faster-whisper install and model download above (or another command such as
+  whisper.cpp). Live microphone capture and Apple Speech have not been tested
+  automatically; the installed app and the offline fallback were verified with a
+  spoken `say` WAV through the test hook. See the main README for details.
 - The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.
