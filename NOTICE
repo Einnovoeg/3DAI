@@ -1,0 +1,40 @@
+3DAI — third-party notice file
+================================
+
+3DAI itself is licensed under the MIT License (see LICENSE).
+
+1. Stability AI — Stable Fast 3D
+--------------------------------
+This Stability AI Model is licensed under the Stability AI Community License,
+Copyright © Stability AI Ltd. All Rights Reserved.
+
+The full license agreement is distributed with this project at
+app/vendor/sf3d/LICENSE.md (upstream: https://stability.ai/community-license).
+
+3DAI bundles and modifies the Stable Fast 3D source code under app/vendor/sf3d:
+- texture_baker is patched so its Metal baker uses its own command queue and
+  can run off the main thread.
+- The DINOv2 and CLIP tokenizers are loaded from local configuration/weights
+  files instead of downloading from Hugging Face at run time.
+- Demo files, ComfyUI/Gradio launchers and prebuilt build artifacts were
+  removed from the bundled copy. The model weights are not bundled; users
+  download them separately from Stability AI / Hugging Face.
+
+"Powered by Stability AI" is shown in the 3DAI user interface and documentation.
+
+2. Three.js
+-----------
+Three.js is Copyright © 2010-2025 three.js authors and is licensed under the
+MIT License. The full license text is at app/web/vendor/THREE-LICENSE.
+
+3. Other optional components
+----------------------------
+Depth Anything V2, OpenCLIP/CLIP and Blender are optional external components
+and are not bundled with 3DAI. Their licenses belong to their respective
+authors. See THIRD_PARTY_NOTICES.md for details.
+
+4. Python dependencies
+----------------------
+The Python packages listed in app/requirements*.txt are not bundled in this
+repository; they are installed from PyPI under their own licenses. See
+THIRD_PARTY_NOTICES.md for the list and links.

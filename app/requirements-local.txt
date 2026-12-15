@@ -1,0 +1,16 @@
+# Extra packages for the local AI engines (image -> 3D, depth reliefs).
+# Install inside the same environment as the rest of the app:
+#   app/env/bin/python -m pip install -r app/requirements-local.txt
+# Then build the SF3D Metal helpers once, from app/vendor/sf3d:
+#   CPATH=/opt/homebrew/opt/libomp/include LIBRARY_PATH=/opt/homebrew/opt/libomp/lib \
+#   USE_METAL=1 USE_CUDA=0 python -m pip install --no-build-isolation ./texture_baker ./uv_unwrapper
+torch>=2.4
+transformers==4.42.3
+safetensors>=0.4
+einops>=0.7
+jaxtyping>=0.2
+omegaconf>=2.3
+open_clip_torch==2.24.0
+rembg==2.0.57
+gpytoolbox>=0.2
+pynanoinstantmeshes>=0.0.3

@@ -1,0 +1,35 @@
+# Python virtual environments and caches (the local app/env may be a symlink)
+env/
+app/env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# Local app data: jobs, exports, settings and API keys (never upload)
+app/data/
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db
+
+# Native build output and XcodeGen-generated project
+native/build/
+native/ThreeDAI.xcodeproj/
+
+# Local-only files that are not part of the published application
+AGENTS.md
+session*.md
+SESSIONS*.md
+app/tests/
+.freebuff/
+.env
+.env.*
+
+# Build/tool leftovers
+build/
+dist/
+*.dmg
