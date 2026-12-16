@@ -225,8 +225,8 @@ def render_stereo(
     background = _background(render_w, render_h)
 
     rendered = []
-    last_depth = None
     depth_arrays = []
+    raw_depth_arrays = []
     for eye in eyes:
         color, mask, depth = _render_eye(
             vertices,
@@ -257,14 +257,20 @@ def render_stereo(
                 depth_array = (normalized * 255.0).astype(np.uint8)
             depth_image = Image.fromarray(depth_array).resize((width, height), Image.LANCZOS)
             depth_arrays.append(depth_image)
+            raw = np.where(mask & np.isfinite(depth), depth, 0.0).astype(np.float32)
+            raw_depth_arrays.append(raw)
     if separation == 0:
         rendered[1] = rendered[0].copy()
         if depth_arrays:
             depth_arrays[1] = depth_arrays[0].copy()
+        if raw_depth_arrays:
+            raw_depth_arrays[1] = raw_depth_arrays[0].copy()
     return {
         "left": rendered[0],
         "right": rendered[1],
         "depth": depth_arrays[0] if depth_arrays else None,
+        # Camera-space Z depth of the left eye in mesh units (millimetres for jobs); 0 = background.
+        "raw_depth": raw_depth_arrays[0] if raw_depth_arrays else None,
         "faces_rendered": int(len(faces)),
         "width": width,
         "height": height,

@@ -296,9 +296,30 @@ final class EngineStore: ObservableObject {
         }
     }
 
-    func makeSpatial(jobID: String, width: Int = 900, separation: Double = 3.5) async {
+    func makeSpatial(
+        jobID: String,
+        width: Int = 900,
+        separation: Double = 3.5,
+        video: Bool = true,
+        photo: Bool = true,
+        flat: Bool = true,
+        duration: Double = 2.0,
+        fps: Int = 30,
+        disparityAdjustment: Double = 2.0
+    ) async {
         do {
-            if let result = try await client.call("spatial", ["job_id": jobID, "width": width, "separation": separation]) as? [String: Any] {
+            let payload: [String: Any] = [
+                "job_id": jobID,
+                "width": width,
+                "separation": separation,
+                "video": video,
+                "photo": photo,
+                "flat": flat,
+                "seconds": duration,
+                "fps": fps,
+                "disparity_adjustment": disparityAdjustment
+            ]
+            if let result = try await client.call("spatial", payload) as? [String: Any] {
                 replace(parseJob(result))
             }
         } catch {

@@ -111,7 +111,7 @@ struct ContentView: View {
     private func sectionHint(_ section: AppSection) -> String {
         switch section {
         case .studio: return "Studio: make a model from a prompt, photo, video or 3D file"
-        case .library: return "Library: preview saved models, exports and spatial photos"
+        case .library: return "Library: preview saved models, exports and Apple spatial photos and videos"
         case .convert: return "Convert: change any 3D file into another format"
         case .settings: return "Settings: engine folder, model paths and data folder"
         }

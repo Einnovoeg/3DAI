@@ -564,30 +564,58 @@ def run_spatial(
                 },
             )
 
-        outputs = spatial.create_spatial_pack(
-            mesh, job_dir / "out", opts, progress=progress
+        outputs, report = spatial.create_spatial_pack(
+            mesh, job_dir / "out", opts, progress=progress, return_report=True
         )
         for item in outputs:
             item["group"] = "spatial"
         manager.append_outputs(job_id, outputs)
+        warnings = list(report.get("warnings") or [])
+        for warning in warnings:
+            manager.log(job_id, "Spatial warning: " + warning, "warn")
         manager.update(
             job_id,
             spatial={
                 "status": "done",
-                "stage": "Spatial pack ready",
+                "stage": "Spatial export ready" if not warnings else "Spatial export ready with warnings",
                 "progress": 100,
-                "width": opts["spatial_width"],
-                "separation": opts["spatial_separation"],
+                "width": report.get("width", opts["spatial_width"]),
+                "separation": report.get("separation_percent", opts["spatial_separation"]),
+                "baseline_mm": report.get("baseline_mm"),
+                "fov_deg": report.get("fov_deg"),
+                "disparity_adjustment": report.get("disparity_adjustment_percent"),
+                "video": report.get("video_status"),
+                "photo": report.get("photo_status"),
+                "flat": report.get("flat_status"),
+                "video_file": report.get("video_file"),
+                "photo_file": report.get("photo_file"),
+                "warnings": warnings,
+                "diagnostics": report.get("diagnostics"),
                 "files": [item["name"] for item in outputs],
             },
         )
-        manager.log(job_id, f"Spatial photo pack created ({len(outputs)} files).")
+        parts = [
+            label
+            for label, status in (
+                ("Apple spatial video", report.get("video_status")),
+                ("Apple spatial photo", report.get("photo_status")),
+                ("flat stereo pack", report.get("flat_status")),
+            )
+            if status == "ready"
+        ]
+        manager.log(
+            job_id,
+            f"Spatial export created ({len(outputs)} files: {', '.join(parts) or 'none'})."
+            + (f" {len(warnings)} warning(s)." if warnings else ""),
+            "info" if not warnings else "warn",
+        )
     except Exception as exc:
         message = str(exc) or exc.__class__.__name__
         manager.log(job_id, "Spatial export failed: " + message, "error")
         if not isinstance(exc, (UserError, ForgeError)):
             manager.log(job_id, traceback.format_exc()[-2500:], "error")
-        manager.update(
-            job_id,
-            spatial={"status": "error", "stage": "Spatial export failed", "error": message},
-        )
+        error_state = {"status": "error", "stage": "Spatial export failed", "error": message}
+        diagnostics = getattr(exc, "diagnostics", None)
+        if diagnostics:
+            error_state["diagnostics"] = diagnostics
+        manager.update(job_id, spatial=error_state)

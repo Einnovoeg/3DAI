@@ -29,6 +29,12 @@ DEFAULT_OPTIONS: Dict[str, Any] = {
     "video_frames": 10,
     "spatial_width": 900,
     "spatial_separation": 3.5,
+    "spatial_video": True,
+    "spatial_photo": True,
+    "spatial_flat": True,
+    "spatial_video_seconds": 2.0,
+    "spatial_video_fps": 30,
+    "spatial_disparity_adjustment": 2.0,
     "thumbnail": True,
     "voxel_resolution": 180,
 }
@@ -120,6 +126,16 @@ def normalize_options(raw: Any, mode: str = "auto") -> Dict[str, Any]:
     result["spatial_width"] = _integer(data.get("spatial_width"), 900, 320, 1600)
     result["spatial_separation"] = _number(
         data.get("spatial_separation"), 3.5, 0.2, 12.0
+    )
+    result["spatial_video"] = _bool(data.get("spatial_video"), True)
+    result["spatial_photo"] = _bool(data.get("spatial_photo"), True)
+    result["spatial_flat"] = _bool(data.get("spatial_flat"), True)
+    result["spatial_video_seconds"] = _number(
+        data.get("spatial_video_seconds"), 2.0, 0.5, 10.0
+    )
+    result["spatial_video_fps"] = _integer(data.get("spatial_video_fps"), 30, 10, 60)
+    result["spatial_disparity_adjustment"] = _number(
+        data.get("spatial_disparity_adjustment"), 2.0, -10.0, 10.0
     )
     result["thumbnail"] = _bool(data.get("thumbnail"), True)
     result["voxel_resolution"] = _integer(data.get("voxel_resolution"), 180, 48, 260)

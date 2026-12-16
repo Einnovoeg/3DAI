@@ -298,7 +298,7 @@
                 <div class="result-top">
                   <div class="stat-grid" id="report-grid"></div>
                   <div class="quick-actions">
-                    <button type="button" class="ghost compact" id="quick-spatial" title="Render left/right stereo views, depth map and MPO photo"><svg class="icon"><use href="#i-image"/></svg>Spatial photo</button>
+                    <button type="button" class="ghost compact" id="quick-spatial" title="Render the Apple spatial video, spatial photo and flat stereo pack"><svg class="icon"><use href="#i-image"/></svg>Spatial export</button>
                     <button type="button" class="ghost compact" id="quick-export" title="Write more 3D formats for this same model"><svg class="icon"><use href="#i-swap"/></svg>More formats</button>
                   </div>
                 </div>
@@ -318,10 +318,15 @@
 
                 <div class="section-block" id="spatial-block">
                   <div class="section-head">
-                    <h3>Spatial photo</h3>
-                    <span>stereo pair · depth · MPO</span>
+                    <h3>Spatial export</h3>
+                    <span>Apple MV-HEVC video · HEIC photo · flat fallback</span>
                   </div>
                   <div class="spatial-controls">
+                    <div class="check-row">
+                      <label class="check" title="Write an Apple spatial video: stereo-tagged MV-HEVC QuickTime .mov"><input type="checkbox" id="spatial-video" checked title="Write an Apple spatial video: stereo-tagged MV-HEVC QuickTime .mov"><span>Apple spatial video (.mov)</span></label>
+                      <label class="check" title="Write an Apple spatial photo: stereo HEIC with spatial metadata and stereo group"><input type="checkbox" id="spatial-photo" checked title="Write an Apple spatial photo: stereo HEIC with spatial metadata and stereo group"><span>Apple spatial photo (.heic)</span></label>
+                      <label class="check" title="Write the flat fallback pack: left/right images, depth, disparity, side-by-side MP4, cross-eye, anaglyph and MPO"><input type="checkbox" id="spatial-flat" checked title="Write the flat fallback pack: left/right images, depth, disparity, side-by-side MP4, cross-eye, anaglyph and MPO"><span>Flat stereo pack</span></label>
+                    </div>
                     <div class="two-col">
                       <div class="field">
                         <label for="spatial-width">Resolution</label>
@@ -337,8 +342,18 @@
                         <input type="range" id="spatial-separation" min="0.5" max="9" step="0.1" value="3.5" title="Distance between the left and right eye views">
                       </div>
                     </div>
-                    <button type="button" class="ghost compact" id="spatial-btn" title="Render the spatial photo pack from this model"><svg class="icon"><use href="#i-image"/></svg>Render spatial pack</button>
-                    <div class="spatial-state" id="spatial-state">Left eye, right eye, SBS, anaglyph, depth map and MPO.</div>
+                    <div class="two-col">
+                      <div class="field">
+                        <label for="spatial-seconds">Video duration <span id="spatial-seconds-val">2 s</span></label>
+                        <input type="range" id="spatial-seconds" min="0.5" max="10" step="0.5" value="2" title="Duration of the Apple spatial video in seconds">
+                      </div>
+                      <div class="field">
+                        <label for="spatial-disparity">Disparity adjustment <span id="spatial-disparity-val">+2%</span></label>
+                        <input type="range" id="spatial-disparity" min="-10" max="10" step="0.5" value="2" title="Horizontal disparity adjustment in percent for spatial presentation">
+                      </div>
+                    </div>
+                    <button type="button" class="ghost compact" id="spatial-btn" title="Render the Apple spatial video, spatial photo and flat stereo pack from this model"><svg class="icon"><use href="#i-image"/></svg>Render spatial export</button>
+                    <div class="spatial-state" id="spatial-state">Apple spatial video (.mov), spatial photo (.heic) and flat fallback pack.</div>
                     <div class="spatial-gallery" id="spatial-gallery"></div>
                   </div>
                 </div>

@@ -50,6 +50,17 @@ struct Job: Identifiable, Equatable {
     var isDone: Bool { status == "done" }
     var spatialStatus: String { (spatial["status"] as? String) ?? "idle" }
     var spatialFiles: [String] { (spatial["file_paths"] as? [String]) ?? [] }
+    var spatialWarnings: [String] { (spatial["warnings"] as? [String]) ?? [] }
+    var spatialVideoPath: String? { spatialFiles.first { $0.lowercased().hasSuffix(".mov") } }
+    var spatialPhotoPath: String? { spatialFiles.first { $0.lowercased().hasSuffix(".heic") } }
+    var spatialSbsVideoPath: String? { spatialFiles.first { $0.lowercased().hasSuffix(".mp4") } }
+    var spatialSummary: String {
+        var parts: [String] = []
+        if (spatial["video"] as? String) == "ready" { parts.append("MV-HEVC spatial video") }
+        if (spatial["photo"] as? String) == "ready" { parts.append("stereo HEIC spatial photo") }
+        if (spatial["flat"] as? String) == "ready" { parts.append("flat stereo pack") }
+        return parts.isEmpty ? "No verified spatial files yet" : parts.joined(separator: " + ")
+    }
     var mediaFrames: [[String: Any]] { (media["frames"] as? [[String: Any]]) ?? [] }
     var contactSheetPath: String? { (media["contact_sheet"] as? [String: Any])?["path"] as? String }
     var hasMedia: Bool { !mediaFrames.isEmpty || contactSheetPath != nil }

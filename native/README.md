@@ -15,7 +15,7 @@ cd native
 open build/Build/Products/Release/3DAI.app
 ```
 
-Requires Xcode 16+ and `xcodegen` (`brew install xcodegen`).
+Requires Xcode 16+ and `xcodegen` (`brew install xcodegen`). Spatial export also needs the Xcode command-line tools (`swiftc` compiles the helper on first use) and, for spatial video, macOS 15 or newer on Apple Silicon.
 
 For development, open `ThreeDAI.xcodeproj` and run the `ThreeDAI` scheme.
 
@@ -43,7 +43,7 @@ The app looks for a folder containing `worker.py` and `env/bin/python`, in order
 6. `~/3DAI/app`, `~/Projects/3DAI/app`, and your home folder
 
 The default data folder is `~/Library/Application Support/3DAI/data`. Change it in
-Settings; it is also where every job, export and stereo pair is written.
+Settings; it is also where every job, export, stereo pair and spatial export is written.
 
 ## What it does
 
@@ -53,8 +53,9 @@ Settings; it is also where every job, export and stereo pair is written.
   fills the prompt with the transcript. Pick one of nine engines, choose formats and
   generate. `⌘↩` generates.
 - **Library** — 3D preview (SceneKit, from a USDZ the app exports on demand), print
-  report, video frames and contact sheet for video inputs, extra exports,
-  stereo/spatial pack, files, logs, delete.
+  report, video frames and contact sheet for video inputs, extra exports, Apple
+  spatial export (MV-HEVC spatial video, stereo HEIC photo and optional flat
+  stereo fallback), files, logs, delete.
 - **Convert** — any of the 16 supported 3D formats in, any format out. Options
   include **Resize to the Studio size** (millimetres), solidify watertight, smooth,
   and **Open in Library**.
@@ -69,6 +70,48 @@ depth), lithophanes, procedural forms, AI designer (needs an LLM), cloud image �
 AI designer and custom command engines runs offline. Generated meshes with open
 edges are sealed automatically with a voxel remesh so the print files are
 watertight.
+
+## Apple spatial export
+
+The **Spatial** card in Library renders the selected model as a stereo pair and
+writes real Apple spatial media using `app/spatial_export.swift` (compiled to
+`app/bin/spatial_export` with `swiftc` on first use; `THREEDAI_SPATIAL_HELPER`
+overrides the binary and `THREEDAI_SWIFTC` the compiler):
+
+- **Spatial video** — a stereo-tagged MV-HEVC QuickTime `.mov` (`spatial_video.mov`)
+  written with `AVAssetWriter` tagged pixel buffer groups, with left/right eye
+tags, 32° rectilinear projection, baseline/FOV/disparity metadata and the chosen
+duration and frame rate.
+- **Spatial photo** — a stereo HEIC `.heic` (`spatial_photo.heic`) with two HEVC
+  images, a HEIF `ster` stereo group, `SimplifiedPinhole` camera
+  intrinsics/extrinsics and disparity UUID metadata on both eyes.
+- **Flat fallback** — left/right PNGs, depth map, geometric disparity map,
+  side-by-side JPG and MP4 (needs `ffmpeg`/`ffprobe`), cross-eye JPG,
+  red/cyan anaglyph and a two-frame MPO.
+
+Controls: toggles for **Spatial video**, **Spatial photo** and **Flat fallback**;
+image width (640–1500 px); separation slider; video duration (0.5–5 s in the
+picker); disparity adjustment slider; **Render Spatial Pack**. Every control has a
+`.help(...)` tooltip. After export, the card shows a verified summary (for example
+"MV-HEVC spatial video + stereo HEIC spatial photo + flat stereo pack"), any
+warnings, and **Open video**, **Open photo**, **Open MP4** and **Reveal** buttons.
+Warnings are also stored in the job and listed in `spatial_diagnostics.json` when a
+requested format fails; disabling **Flat fallback** and requesting only Apple
+formats fails with a clear error if nothing verified was produced.
+
+Requirements and limits: spatial video needs macOS 15+ and Apple Silicon with
+HEVC hardware decode; spatial photo needs macOS 14+; both need Xcode
+command-line tools on first use. Verified by AVFoundation/ImageIO readback on
+macOS 27.3 arm64; older macOS versions, Intel Macs and visual playback in
+QuickTime/Photos/headsets were not tested here. These are renders of the 3D
+model, not camera captures (baseline = mesh max extent × separation, FOV 32°,
+disparity default +2%). Accessibility identifiers: `library.spatial-video`,
+`library.spatial-photo`, `library.spatial-flat`, `library.spatial-width`,
+`library.spatial-separation`, `library.spatial-duration`,
+`library.spatial-disparity`, `library.make-spatial`, `library.spatial-summary`,
+`library.spatial-warnings`, `library.spatial-error`, `library.reveal-spatial`,
+`library.open-spatial-video`, `library.open-spatial-photo` and
+`library.open-spatial-mp4`.
 
 ## Voice prompts
 
@@ -197,5 +240,15 @@ texture, so the unsealed textured surface is saved separately as
   whisper.cpp). Live microphone capture and Apple Speech have not been tested
   automatically; the installed app and the offline fallback were verified with a
   spoken `say` WAV through the test hook. See the main README for details.
+- Apple spatial export is real AVFoundation/ImageIO output, not a flat pack renamed:
+  readback verified the MV-HEVC stereo eye tags, Rectilinear projection,
+  baseline/FOV/disparity metadata, dimensions, duration, frame count and decode of
+  `spatial_video.mov`, and the two HEVC images, `ster` stereo group and disparity
+  metadata of `spatial_photo.heic`. Spatial video needs macOS 15+; spatial photo
+  needs macOS 14+; both need `swiftc` on first use and were verified on macOS 27.3
+  arm64. Intel Macs, older macOS versions and visual playback on QuickTime/Photos
+  or a headset were not tested. Baseline is derived from model size × separation,
+  FOV is 32° and disparity is +2% by default. The fallback side-by-side MP4 needs
+  `ffmpeg`/`ffprobe`.
 - The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.

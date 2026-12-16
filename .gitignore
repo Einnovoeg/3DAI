@@ -33,3 +33,4 @@ app/tests/
 build/
 dist/
 *.dmg
+app/bin/

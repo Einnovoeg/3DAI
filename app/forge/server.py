@@ -20,7 +20,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import APP_NAME, PACKAGE_VERSION, __version__, config, inputs, model_setup, pipeline
+from . import APP_NAME, PACKAGE_VERSION, __version__, config, inputs, model_setup, pipeline, spatial as spatial_export
 from .errors import ForgeError, UserError
 from .exporters import MIME as FORMAT_MIME, formats_catalog
 from .headset import tunnel
@@ -387,10 +387,7 @@ async def spatial_job(job_id: str, request: Request) -> Dict[str, Any]:
         body = {}
     if not isinstance(body, dict):
         body = {}
-    options = {
-        "spatial_width": body.get("width"),
-        "spatial_separation": body.get("separation"),
-    }
+    options = spatial_export.request_options(body)
     # pipeline.run_spatial marks the job running itself; marking it here would
     # make that worker think another render is already in progress.
     task = asyncio.create_task(

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from forge import config, inputs, model_setup, pipeline  # noqa: E402
+from forge import config, inputs, model_setup, pipeline, spatial  # noqa: E402
 from forge.errors import ForgeError, UserError  # noqa: E402
 from forge.exporters import formats_catalog  # noqa: E402
 from forge.jobs import JobManager  # noqa: E402
@@ -237,10 +237,7 @@ def _spatial(request: dict) -> dict:
     current = job.get("spatial") or {}
     if current.get("status") == "running":
         return _with_paths(manager.public(job))
-    options = {
-        "spatial_width": request.get("width"),
-        "spatial_separation": request.get("separation"),
-    }
+    options = spatial.request_options(request)
     pool.submit(pipeline.run_spatial, job_id, manager, options)
     return _with_paths(manager.public(manager.get(job_id)))
 

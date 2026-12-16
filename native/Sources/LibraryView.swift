@@ -90,6 +90,11 @@ struct JobDetailView: View {
     let jobID: String
     @State private var spatialWidth = 900
     @State private var spatialSeparation = 3.5
+    @State private var spatialVideo = true
+    @State private var spatialPhoto = true
+    @State private var spatialFlat = true
+    @State private var spatialSeconds = 2.0
+    @State private var spatialDisparity = 2.0
 
     private var job: Job? { store.jobs.first { $0.id == jobID } }
 
@@ -352,16 +357,44 @@ struct JobDetailView: View {
                     .font(.caption)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("Reveal the stereo images, depth map, MPO photo and metadata in Finder")
+                    .help("Reveal the Apple spatial video, HEIC photo, flat stereo images, MP4 and metadata in Finder")
                     .accessibilityIdentifier("library.reveal-spatial")
                 }
-                Button(job.spatialStatus == "running" ? "Rendering…" : "Make stereo pair") {
-                    Task { await store.makeSpatial(jobID: job.id, width: spatialWidth, separation: spatialSeparation) }
+                Button(job.spatialStatus == "running" ? "Rendering…" : "Render spatial export") {
+                    Task {
+                        await store.makeSpatial(
+                            jobID: job.id,
+                            width: spatialWidth,
+                            separation: spatialSeparation,
+                            video: spatialVideo,
+                            photo: spatialPhoto,
+                            flat: spatialFlat,
+                            duration: spatialSeconds,
+                            disparityAdjustment: spatialDisparity
+                        )
+                    }
                 }
                 .font(.caption)
                 .disabled(job.isRunning || job.spatialStatus == "running")
-                .help("Render left/right stereo views, depth map, side-by-side, cross-eye, anaglyph and MPO images")
+                .help("Render the Apple spatial video (.mov), Apple spatial photo (.heic) and selected fallback files")
                 .accessibilityIdentifier("library.make-spatial")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Apple spatial video · MV-HEVC .mov", isOn: $spatialVideo)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .help("Write a stereo-tagged MV-HEVC QuickTime spatial video (macOS 15+)")
+                    .accessibilityIdentifier("library.spatial-video")
+                Toggle("Apple spatial photo · stereo HEIC", isOn: $spatialPhoto)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .help("Write a stereo HEIC spatial photo with spatial metadata and stereo group")
+                    .accessibilityIdentifier("library.spatial-photo")
+                Toggle("Flat stereo pack · images, MP4, disparity, MPO", isOn: $spatialFlat)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .help("Write the flat fallback pack: left/right images, depth, geometric disparity, side-by-side MP4, cross-eye, anaglyph and MPO")
+                    .accessibilityIdentifier("library.spatial-flat")
             }
             HStack(spacing: 10) {
                 Picker("", selection: $spatialWidth) {
@@ -383,16 +416,91 @@ struct JobDetailView: View {
                         .accessibilityIdentifier("library.spatial-separation")
                 }
             }
+            HStack(spacing: 10) {
+                Picker("Duration", selection: $spatialSeconds) {
+                    Text("1 s").tag(1.0)
+                    Text("2 s").tag(2.0)
+                    Text("3 s").tag(3.0)
+                    Text("5 s").tag(5.0)
+                }
+                .pickerStyle(.menu)
+                .font(.caption)
+                .frame(width: 130)
+                .help("Duration of the Apple spatial video in seconds")
+                .accessibilityIdentifier("library.spatial-duration")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Disparity · \(spatialDisparity, specifier: "%+.1f")%").font(.caption2).foregroundStyle(.secondary)
+                    Slider(value: $spatialDisparity, in: -10.0...10.0, step: 0.5)
+                        .frame(width: 120)
+                        .help("Horizontal disparity adjustment in percent for spatial presentation")
+                        .accessibilityIdentifier("library.spatial-disparity")
+                }
+            }
             if job.spatialStatus == "running" {
                 ProgressView(value: Double((job.spatial["progress"] as? Int) ?? 0), total: 100)
-                    .help((job.spatial["stage"] as? String) ?? "Rendering the stereo pack")
+                    .help((job.spatial["stage"] as? String) ?? "Rendering the spatial export")
+            }
+            if job.spatialStatus == "done" {
+                Text(job.spatialSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help("Verified spatial outputs from the last export")
+                    .accessibilityIdentifier("library.spatial-summary")
             }
             if job.spatialStatus == "error", let error = job.spatial["error"] as? String {
                 Text(error).font(.caption).foregroundStyle(.orange)
+                    .help("Spatial export error")
+                    .accessibilityIdentifier("library.spatial-error")
             }
-            let images = job.spatialFiles.filter { $0.hasSuffix(".png") || $0.hasSuffix(".jpg") }
+            if !job.spatialWarnings.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(job.spatialWarnings, id: \.self) { warning in
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .help("Spatial export warning: \(warning)")
+                    }
+                }
+                .accessibilityIdentifier("library.spatial-warnings")
+            }
+            HStack(spacing: 8) {
+                if let path = job.spatialVideoPath {
+                    Button("Open spatial video") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Open the MV-HEVC spatial video in QuickTime Player")
+                    .accessibilityIdentifier("library.open-spatial-video")
+                }
+                if let path = job.spatialPhotoPath {
+                    Button("Open spatial photo") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Open the stereo HEIC spatial photo in Preview or Photos")
+                    .accessibilityIdentifier("library.open-spatial-photo")
+                }
+                if let path = job.spatialSbsVideoPath {
+                    Button("Open SBS MP4") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Open the flat side-by-side stereo MP4 fallback")
+                    .accessibilityIdentifier("library.open-spatial-mp4")
+                }
+            }
+            let images = job.spatialFiles.filter {
+                let lower = $0.lowercased()
+                return lower.hasSuffix(".png") || lower.hasSuffix(".jpg") || lower.hasSuffix(".heic")
+            }
             if images.isEmpty {
-                Text("Side-by-side, cross-eye and anaglyph images for a headset or stereo viewer, plus a depth map and MPO stereo photo.")
+                Text("True left/right renders become an Apple MV-HEVC spatial video, a stereo HEIC photo and a flat fallback pack (images, depth, disparity, side-by-side MP4, cross-eye, anaglyph and MPO).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

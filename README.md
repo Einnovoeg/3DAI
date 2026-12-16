@@ -4,7 +4,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%203DAI-f0a45e?logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/einnovoeg)
 
-3DAI turns a **typed prompt, a voice prompt, a photo, a video, an audio clip or an existing 3D file** into a 3D object you can print or edit in Blender and other 3D tools. It checks the mesh for printing, previews it in 3D, converts between common 3D formats, renders stereoscopic "spatial photo" views, and opens the model in VR.
+3DAI turns a **typed prompt, a voice prompt, a photo, a video, an audio clip or an existing 3D file** into a 3D object you can print or edit in Blender and other 3D tools. It checks the mesh for printing, previews it in 3D, converts between common 3D formats, renders flat stereo views and real Apple spatial video and spatial photo exports, and opens the model in VR.
 
 There are two ways to run it:
 
@@ -28,7 +28,9 @@ Everything runs on your computer. Files, models and API keys stay local. Cloud e
 
 **Export formats (16):** binary STL, ASCII STL, OBJ, PLY, GLB, glTF, 3MF, AMF, OFF, X3D, USDZ, USDA, and — when Blender is installed — USDC, DAE, FBX and BLEND. Print files use millimetres and Z-up; GLB/glTF/X3D use metres and Y-up; USDZ/USDA/USDC use Y-up with a 1 mm stage unit. GLB and glTF embed their buffers and images so the file is self-contained. Textured GLB/glTF imports keep their image; STL, 3MF, AMF, OBJ, PLY, OFF and X3D do not carry image textures.
 
-**Spatial photos:** left-eye and right-eye renders, a depth map, side-by-side stereo, cross-eye stereo, a red/cyan anaglyph and a two-frame MPO stereo photo. These are stereo images of your 3D model, not Apple spatial-camera captures.
+**Apple spatial export (and flat stereo fallback):** the Spatial export renders your 3D model as a stereo pair, then writes a real **Apple spatial video** (`spatial_video.mov`, stereo-tagged MV-HEVC in a QuickTime container) and a real **stereo HEIC spatial photo** (`spatial_photo.heic` with a HEIF `ster` stereo group, camera intrinsics/extrinsics and disparity metadata) using a small Swift helper (`app/spatial_export.swift`, compiled automatically on first use). Readback verification is written to `spatial_verification.json`; a manifest lists every verified file. The flat fallback pack stays available alongside or instead of the Apple files: left/right PNGs, depth map, geometric disparity map, side-by-side JPG and MP4, cross-eye JPG, red/cyan anaglyph and a two-frame MPO. These are renders of the model, not camera captures: baseline comes from the model's largest dimension × separation, the field of view is 32°, and disparity defaults to +2%.
+
+Spatial export requirements: macOS 15 or newer for the MV-HEVC spatial video, macOS 14 or newer for the HEIC photo, Apple Silicon with HEVC hardware decode, and Xcode command-line tools (`swiftc`) on first use (the helper compiles to `app/bin/spatial_export`, which is not committed). The flat side-by-side MP4 needs `ffmpeg`/`ffprobe`. This pass verified both Apple formats by AVFoundation/ImageIO readback on macOS 27.3 arm64; older macOS versions and Intel Macs are untested. If a requested Apple format cannot be written, 3DAI publishes only verified files, keeps the flat fallback if enabled, records the exact error in `spatial_diagnostics.json` and job warnings, and fails clearly if nothing verified was produced.
 
 **Print check:** watertightness, connected bodies, millimetre size, volume, triangle count, winding consistency, downward-facing area and warnings. It does not guarantee a print — supports, orientation, wall thickness and material still matter.
 
@@ -40,7 +42,7 @@ Everything runs on your computer. Files, models and API keys stay local. Cloud e
 
 Requirements:
 
-- macOS 14 or newer on Apple Silicon (Intel works, but local AI engines are much slower)
+- macOS 14 or newer on Apple Silicon (spatial video needs macOS 15 or newer; Intel works, but local AI engines are much slower and spatial export was not tested on Intel)
 - Xcode 16+ (with command-line tools)
 - [xcodegen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 - Python 3.10–3.12 (3.12 was used for testing)
@@ -61,7 +63,7 @@ The built app looks for the engine folder (`app/worker.py`) in this order: the f
 The native app uses these tabs:
 
 - **Studio** — drop photos, video, audio or 3D files, type or dictate a prompt, pick an engine, detail, size and export formats, then generate (`⌘↩`).
-- **Library** — 3D preview, print report, video frames and contact sheet when a video was used, extra exports, stereo/spatial pack, files, logs and delete.
+- **Library** — 3D preview, print report, video frames and contact sheet when a video was used, extra exports, Apple spatial export (MV-HEVC spatial video, stereo HEIC photo and optional flat stereo fallback), files, logs and delete.
 - **Convert** — any of the 16 supported 3D formats in, any format out.
 - **Settings** — engine folder, job data folder, local model paths, status and **Download** buttons for optional local models, optional AI/cloud keys, and **Voice & transcription** fallback settings.
 
@@ -178,7 +180,8 @@ The Python packages are installed into the app's `env/` folder. The `env/` folde
 
 | Tool | Used for |
 | --- | --- |
-| `ffmpeg` / `ffprobe` | Reading video and extracting keyframes |
+| `ffmpeg` / `ffprobe` | Reading video, extracting keyframes and encoding the flat side-by-side MP4 fallback |
+| `swiftc` (Xcode command-line tools) | Compiling the spatial export helper (`app/spatial_export.swift`) on first use |
 | Blender 3.6+ (or 4.x) | DAE, FBX and BLEND import/export |
 | `cloudflared` | Optional HTTPS tunnel for headsets and phones |
 | Xcode 16+ and `xcodegen` | Building the native macOS app (macOS only) |
@@ -256,11 +259,11 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 - **Blender-dependent formats.** DAE, FBX and BLEND import/export require a working Blender install and its bundled Python. If Blender is missing or broken, those formats are hidden or return an error.
 - **Cloud generators** depend on the provider, model version and credits. Open cloud meshes are sealed with the same automatic voxel remesh, but the cloud engines still need live testing with each provider.
 - **Voice transcription.** Proven in the installed native app with accessibility automation and a test-audio hook (a macOS `say` WAV, so no microphone permission was needed): Studio **Speak** was enabled, started capture and wrote a 2.85 s 16 kHz mono 16-bit WAV; without a fallback it showed the Settings guidance and the **Voice settings…** link, and the Settings card said "Fallback not set"; after configuring the key-free offline fallback (`app/voice_fallback.py` with real faster-whisper `base`), Studio showed "Fallback ready", transcribed the captured WAV into the prompt ("A twisted ceramic base with a honeycomb lattice."), and **Generate** produced a watertight 137,868-triangle STL (120 mm). Still not tested: live microphone capture and approval of the macOS Microphone and Speech Recognition prompts, Apple Speech recognition of a human voice, other languages/accents, and the OpenAI-compatible API fallback with a real user key (it was tested only with a local mock server). faster-whisper and its model are not bundled; install them with the one-time steps above. Web Studio voice varies by browser and OS; Web Speech is not available in every browser, and its recorder fallback needs an OpenAI-compatible key or a local transcription command.
-- **Spatial photos are stereo renders** of the model, not Apple spatial-camera HEIC captures. A true MV-HEVC spatial video export is not implemented.
+- **Apple spatial export.** The Spatial panel, API and CLI produce a real stereo-tagged MV-HEVC QuickTime `.mov` (`AVAssetWriter` with tagged pixel buffer groups) and a true stereo HEIC `.heic` (ImageIO two-image HEIC with a HEIF `ster` stereo group, `SimplifiedPinhole` camera intrinsics/extrinsics and disparity metadata) from the app's rendered stereo pair. Readback via AVFoundation/ImageIO verified left/right eye flags, `hvc1`, Rectilinear projection, baseline/FOV/disparity metadata, dimensions, duration, frame count and decode, plus the HEIC stereo group and disparity association on both eyes. The flat fallback pack still works (left/right PNG, depth, geometric disparity, side-by-side JPG/MP4, cross-eye, anaglyph, MPO). Spatial video needs macOS 15+ and Apple Silicon with HEVC hardware decode; spatial photo needs macOS 14+; both need `swiftc` on first use, and the fallback side-by-side MP4 needs `ffmpeg`/`ffprobe`. Verified by readback on macOS 27.3 arm64; Intel Macs, older macOS versions, and visual playback on QuickTime/Photos/Vision Pro/iPhone were not tested in this pass. If real export fails, only verified files are published, the flat pack remains if enabled, and warnings plus `spatial_diagnostics.json` record the exact error; with flat disabled and no verified output the job fails with a clear error. These are renders of the 3D model, not camera captures: baseline is the model's largest dimension × separation, FOV is fixed at 32°, and disparity adjustment defaults to +2%.
 - **Sealed print meshes lose their photo texture.** Local AI image → 3D output is voxel-sealed for printing, so the print GLB and STL/3MF/AMF/OBJ/PLY/OFF/X3D files do not carry the photo texture. When the source has a texture, 3DAI also saves the unsealed, textured surface as `model_textured.glb`; GLB/glTF imports keep their texture in GLB/glTF exports. A watertight retopology pass that keeps the texture on the print mesh is still needed.
 - **Performance.** Reliefs, lithophanes, procedural forms, conversions and stereo renders run on the CPU. High resolutions and large meshes are slow. There is no GPU acceleration outside SF3D/Depth Anything.
 - **Pinokio scripts are secondary.** They are kept for convenience; the native macOS app is the main path and has had less testing in Pinokio since the native rewrite.
-- **End-to-end UI testing.** Automated checks cover the Python engine, exports, spatial renderer and app packaging. The installed macOS app was driven through Accessibility for voice, model status/download, all 16 Convert format chips, stereo controls and video frames. Web model-download controls are backed by tested API endpoints; full manual testing of every button in every browser, phone and headset combination is still incomplete.
+- **End-to-end UI testing.** Automated checks cover the Python engine, exports, spatial export, and app packaging. The installed macOS app was driven through Accessibility for voice, model status/download, all 16 Convert format chips, video frames, and the Spatial controls (toggling video/photo/flat, rendering from the UI, and verifying the produced MV-HEVC video and stereo HEIC by independent AVFoundation/ImageIO readback). Web model-download and spatial controls are backed by tested API/CLI paths; full manual testing of every button in every browser, phone and headset combination is still incomplete.
 - **Security review.** The local API blocks cross-origin writes, enforces upload limits and makes the tunnel view-only, but it has not had an independent third-party security audit.
 - **More formats.** STEP, IGES and native CAD formats are not supported. Only mesh formats are converted.
 - **No test files are published in this repository.** The smoke test lives only in the local development copy (`app/tests/smoke.py`) and is excluded from Git.
@@ -297,7 +300,9 @@ app/
   server.py                   Headless engine entry point
   worker.py                   JSON-lines worker used by the macOS app
   model_setup.py              CLI: check/download optional local AI models
-  forge/                      FastAPI engine, pipelines, mesh ops, exporters, stereo renderer
+  spatial_cli.py              CLI: Apple spatial video/photo + flat stereo pack
+  spatial_export.swift        Swift AVFoundation/ImageIO helper (compiled to app/bin/spatial_export)
+  forge/                      FastAPI engine, pipelines, mesh ops, exporters, spatial and stereo renderer
   web/                        Studio UI, PWA manifest, service worker, icons, three.js (vendored)
   vendor/sf3d/                Stable Fast 3D source (Stability AI Community License)
   requirements*.txt           Python dependencies
@@ -321,7 +326,7 @@ The local-only `app/tests/`, `AGENTS.md`, `session*.md`, `app/env/`, `app/data/`
 - `POST /api/jobs` — multipart `prompt`, `mode`, `options` JSON, `files`
 - `GET /api/jobs`, `GET /api/jobs/{id}`, `DELETE /api/jobs/{id}`
 - `POST /api/jobs/{id}/export` — JSON `{ "formats": [...] }`
-- `POST /api/jobs/{id}/spatial` — JSON `{ "width": 900, "separation": 3.5 }`
+- `POST /api/jobs/{id}/spatial` — JSON `{ "width": 900, "separation": 3.5, "video": true, "photo": true, "flat": true, "seconds": 2, "fps": 30, "disparity_adjustment": 2 }` (`video`/`photo` select Apple MV-HEVC `.mov` and stereo HEIC `.heic`; `flat` selects the fallback stereo pack; `seconds` 0.5–10, `fps` 10–60, `disparity_adjustment` -10..10 percent)
 - `POST /api/describe`, `POST /api/transcribe`
 - `POST /api/config`
 - `GET /api/headset`, `POST /api/headset/tunnel`, `DELETE /api/headset/tunnel`
@@ -344,6 +349,16 @@ Jobs are stored in `app/data/jobs/<id>/` with `job.json`, inputs and outputs.
 cd app
 env/bin/python tests/smoke.py
 ```
+
+Spatial export from any supported model:
+
+```bash
+cd app
+env/bin/python spatial_cli.py --input ../model.stl --output ../spatial-out \
+  --width 900 --separation 3.5 --seconds 2 --fps 30 --disparity-adjustment 2 --json
+```
+
+Flags: `--video/--no-video`, `--photo/--no-photo`, `--flat/--no-flat`, `--width`, `--separation`, `--seconds` (0.5–10), `--fps` (10–60), `--disparity-adjustment` (-10..10 percent), `--output`, `--json`. The same options are exposed in the native Library Spatial panel, the Web Studio Spatial panel, and the worker/HTTP protocols. The Swift helper can be overridden with `THREEDAI_SPATIAL_HELPER`; `THREEDAI_SWIFTC` selects a different Swift compiler.
 
 ---
 

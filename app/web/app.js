@@ -431,8 +431,20 @@ function applyDefaults() {
   if (quality) selectValue(quality, config.default_quality || defaults.quality || 'standard');
   const spatialWidth = $('#spatial-width');
   if (spatialWidth) selectValue(spatialWidth, defaults.spatial_width || 900);
+  const numberOr = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
   const separation = $('#spatial-separation');
-  if (separation) separation.value = Number(defaults.spatial_separation) || 3.5;
+  if (separation) separation.value = numberOr(defaults.spatial_separation, 3.5);
+  const setCheck = (selector, value) => {
+    const input = $(selector);
+    if (input) input.checked = value !== false;
+  };
+  setCheck('#spatial-video', defaults.spatial_video);
+  setCheck('#spatial-photo', defaults.spatial_photo);
+  setCheck('#spatial-flat', defaults.spatial_flat);
+  const seconds = $('#spatial-seconds');
+  if (seconds) seconds.value = numberOr(defaults.spatial_video_seconds, 2);
+  const disparity = $('#spatial-disparity');
+  if (disparity) disparity.value = numberOr(defaults.spatial_disparity_adjustment, 2);
   updateRangeLabels();
 }
 
@@ -445,6 +457,16 @@ function updateRangeLabels() {
   if (smooth) $('#smooth-val').textContent = smooth.value;
   const separation = $('#spatial-separation');
   if (separation) $('#spatial-separation-val').textContent = `${Number(separation.value).toFixed(1)}%`;
+  const seconds = $('#spatial-seconds');
+  if (seconds) {
+    const value = Number(seconds.value);
+    $('#spatial-seconds-val').textContent = `${Number.isInteger(value) ? value : value.toFixed(1)} s`;
+  }
+  const disparity = $('#spatial-disparity');
+  if (disparity) {
+    const value = Number(disparity.value);
+    $('#spatial-disparity-val').textContent = `${value > 0 ? '+' : ''}${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+  }
   const vrScale = $('#vr-scale');
   if (vrScale) $('#vr-scale-val').textContent = `${vrScale.value}%`;
 }
@@ -1428,43 +1450,63 @@ function renderSpatial(job) {
   const spatial = job.spatial || { status: 'idle' };
   if (state.spatialJobId !== job.id) {
     state.spatialJobId = job.id;
-    const width = job.options?.spatial_width || state.defaults?.spatial_width || 900;
+    const options = job.options || {};
+    const defaults = state.defaults || {};
+    const numberOr = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+    const width = options.spatial_width || defaults.spatial_width || 900;
     selectValue($('#spatial-width'), width);
-    const separation = job.options?.spatial_separation || state.defaults?.spatial_separation || 3.5;
+    const separation = options.spatial_separation || defaults.spatial_separation || 3.5;
     $('#spatial-separation').value = separation;
+    const setCheck = (selector, value) => {
+      const input = $(selector);
+      if (input) input.checked = value !== false;
+    };
+    setCheck('#spatial-video', options.spatial_video ?? defaults.spatial_video);
+    setCheck('#spatial-photo', options.spatial_photo ?? defaults.spatial_photo);
+    setCheck('#spatial-flat', options.spatial_flat ?? defaults.spatial_flat);
+    $('#spatial-seconds').value = numberOr(options.spatial_video_seconds ?? defaults.spatial_video_seconds, 2);
+    $('#spatial-disparity').value = numberOr(options.spatial_disparity_adjustment ?? defaults.spatial_disparity_adjustment, 2);
     updateRangeLabels();
   }
   status.className = 'spatial-state';
   if (spatial.status === 'running') {
-    status.textContent = `${spatial.stage || 'Rendering spatial views'} · ${Math.round(spatial.progress || 0)}%`;
+    status.textContent = `${spatial.stage || 'Rendering spatial export'} · ${Math.round(spatial.progress || 0)}%`;
     button.disabled = true;
-    button.textContent = 'Rendering spatial pack…';
+    button.textContent = 'Rendering spatial export…';
   } else if (spatial.status === 'done') {
     const files = (job.outputs || []).filter((item) => item.group === 'spatial');
-    status.textContent = `${files.length} spatial files ready · true left/right views rendered from this mesh.`;
-    status.classList.add('done');
+    const parts = [];
+    if (spatial.video === 'ready') parts.push('MV-HEVC video');
+    if (spatial.photo === 'ready') parts.push('HEIC photo');
+    if (spatial.flat === 'ready') parts.push('flat stereo pack');
+    const warnings = Array.isArray(spatial.warnings) ? spatial.warnings : [];
+    status.textContent = `${files.length} spatial files ready${parts.length ? ' · ' + parts.join(' + ') : ''}.${warnings.length ? ' Warnings: ' + warnings.join(' | ') : ''}`;
+    status.classList.add(warnings.length ? 'warn' : 'done');
     button.disabled = false;
-    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Re-render spatial pack';
+    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Re-render spatial export';
   } else if (spatial.status === 'error') {
     status.textContent = spatial.error || 'Spatial rendering failed.';
     status.classList.add('err');
     button.disabled = false;
-    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Retry spatial pack';
+    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Retry spatial export';
   } else {
-    status.textContent = 'Left eye, right eye, SBS, cross-eye, anaglyph, depth map and MPO.';
+    status.textContent = 'Apple spatial video (.mov), spatial photo (.heic) and flat fallback pack.';
     button.disabled = false;
-    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Render spatial pack';
+    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Render spatial export';
   }
   gallery.replaceChildren();
   if (spatial.status !== 'done') return;
-  const files = (job.outputs || []).filter((item) => item.group === 'spatial' && ['png', 'jpg', 'jpeg', 'webp', 'mpo'].includes(String(item.type).toLowerCase()));
+  const previewable = ['png', 'jpg', 'jpeg', 'webp'];
+  const galleryTypes = [...previewable, 'heic', 'mpo', 'mov', 'mp4'];
+  const files = (job.outputs || []).filter((item) => item.group === 'spatial' && galleryTypes.includes(String(item.type).toLowerCase()));
   for (const item of files) {
+    const type = String(item.type).toLowerCase();
     const card = document.createElement('a');
     card.className = 'spatial-thumb';
     card.href = item.url;
     card.target = '_blank';
     card.rel = 'noopener';
-    if (['png', 'jpg', 'jpeg', 'webp'].includes(String(item.type).toLowerCase())) {
+    if (previewable.includes(type)) {
       const image = document.createElement('img');
       image.src = item.url;
       image.alt = item.label || 'Spatial view';
@@ -1473,8 +1515,8 @@ function renderSpatial(job) {
     } else {
       const holder = document.createElement('div');
       holder.className = 'spatial-file-art';
-      holder.append(icon('image'));
-      holder.append(textNode('MPO'));
+      holder.append(icon(type === 'heic' ? 'image' : type === 'mov' || type === 'mp4' ? 'video' : 'image'));
+      holder.append(textNode(type.toUpperCase()));
       card.append(holder);
     }
     const footer = document.createElement('span');
@@ -1486,13 +1528,19 @@ function renderSpatial(job) {
     card.append(footer);
     gallery.append(card);
   }
-  const manifest = (job.outputs || []).find((item) => item.group === 'spatial' && item.type === 'json');
-  if (manifest) {
+  const links = [
+    ['spatial_manifest.json', 'Spatial metadata (JSON)'],
+    ['spatial_verification.json', 'Readback verification (JSON)'],
+    ['spatial_diagnostics.json', 'Diagnostics (JSON)'],
+  ];
+  for (const [suffix, text] of links) {
+    const file = (job.outputs || []).find((item) => item.group === 'spatial' && String(item.name).endsWith('/' + suffix));
+    if (!file) continue;
     const link = document.createElement('a');
     link.className = 'spatial-manifest';
-    link.href = manifest.download_url || manifest.url;
-    link.textContent = 'Spatial metadata (JSON)';
-    link.download = 'spatial_manifest.json';
+    link.href = file.download_url || file.url;
+    link.textContent = text;
+    link.download = suffix;
     gallery.append(link);
   }
 }
@@ -1602,26 +1650,37 @@ async function openJob(jobId, { switchTo = 'studio', vr = false, force = false }
 async function runSpatial() {
   const job = state.activeJob;
   if (!job || job.status !== 'done') {
-    toast('Finish a model before rendering a spatial pack.', 'warn');
+    toast('Finish a model before rendering a spatial export.', 'warn');
     return;
   }
   const width = Number($('#spatial-width').value) || 900;
   const separation = Number($('#spatial-separation').value) || 3.5;
+  const video = $('#spatial-video')?.checked !== false;
+  const photo = $('#spatial-photo')?.checked !== false;
+  const flat = $('#spatial-flat')?.checked !== false;
+  if (!video && !photo && !flat) {
+    toast('Choose at least one spatial output: Apple video, Apple photo or flat stereo pack.', 'warn');
+    return;
+  }
+  const secondsValue = Number($('#spatial-seconds')?.value);
+  const seconds = Number.isFinite(secondsValue) ? secondsValue : 2;
+  const disparityValue = Number($('#spatial-disparity')?.value);
+  const disparity = Number.isFinite(disparityValue) ? disparityValue : 2;
   const button = $('#spatial-btn');
   button.disabled = true;
   button.textContent = 'Starting spatial render…';
   try {
     const updated = await api(`/api/jobs/${job.id}/spatial`, {
       method: 'POST',
-      body: { width, separation },
+      body: { width, separation, video, photo, flat, seconds, fps: 30, disparity_adjustment: disparity },
     });
     state.activeJob = updated;
     renderJob(updated);
     pollSpatial(updated.id);
-    toast('Spatial render started.', 'info');
+    toast('Spatial export started.', 'info');
   } catch (error) {
     button.disabled = false;
-    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Render spatial pack';
+    button.innerHTML = '<svg class="icon"><use href="#i-image"/></svg> Render spatial export';
     toast(error.message, 'error');
   }
 }
@@ -1646,7 +1705,8 @@ function pollSpatial(jobId) {
       const status = job.spatial?.status;
       if (status === 'done') {
         stopSpatialPolling();
-        toast('Spatial photo pack ready.', 'success');
+        const warnings = Array.isArray(job.spatial?.warnings) ? job.spatial.warnings : [];
+        toast(warnings.length ? 'Spatial export ready with warnings.' : 'Spatial export ready.', warnings.length ? 'warn' : 'success', 6000);
         refreshJobs().catch(() => {});
         return;
       }
@@ -2098,7 +2158,7 @@ function bindStudio() {
   $('#forge-form').addEventListener('submit', forge);
   $('#voice-btn').addEventListener('click', toggleVoice);
   $('#describe-btn').addEventListener('click', describeSelectedFile);
-  for (const id of ['#relief-depth', '#base-thickness', '#smooth', '#spatial-separation', '#vr-scale']) {
+  for (const id of ['#relief-depth', '#base-thickness', '#smooth', '#spatial-separation', '#spatial-seconds', '#spatial-disparity', '#vr-scale']) {
     $(id)?.addEventListener('input', updateRangeLabels);
   }
   $('#viewer-reset').addEventListener('click', () => state.viewer?.resetView());
