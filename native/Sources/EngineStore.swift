@@ -12,10 +12,12 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .settings: return "Settings"
         }
     }
+    /// SF Symbol for the sidebar. These name what each place holds; no
+    /// sparkle or magic-wand icon is used for a primary destination.
     var icon: String {
         switch self {
-        case .studio: return "wand.and.stars"
-        case .library: return "square.grid.2x2"
+        case .studio: return "cube"
+        case .library: return "square.stack.3d.up"
         case .convert: return "arrow.triangle.2.circlepath"
         case .settings: return "gearshape"
         }
@@ -354,7 +356,10 @@ final class EngineStore: ObservableObject {
             config = (result["config"] as? [String: Any]) ?? config
             capabilities = (result["capabilities"] as? [String: Any]) ?? capabilities
             formats = (result["formats"] as? [[String: Any]]) ?? formats
-            banner = "Settings saved."
+            // Success is shown inline by each Settings section ("Saved.").
+            // The shared banner stays reserved for real errors, so Studio
+            // never shows an orange warning after a successful save.
+            banner = nil
         } catch {
             banner = error.localizedDescription
         }

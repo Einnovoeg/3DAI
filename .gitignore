@@ -26,6 +26,7 @@ session*.md
 SESSIONS*.md
 app/tests/
 .freebuff/
+.unslop-anything/
 .env
 .env.*
 

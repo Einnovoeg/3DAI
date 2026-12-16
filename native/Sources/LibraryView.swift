@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Library: the saved models. A thumbnail strip runs along the top; the
+/// selected model gets a 3D viewer on the left and a single scrolling
+/// inspector on the right (print check, video frames, export, spatial, files,
+/// log). Sections are separated by hairlines instead of stacked cards.
 struct LibraryView: View {
     @EnvironmentObject private var store: EngineStore
 
@@ -13,7 +17,7 @@ struct LibraryView: View {
                 if let job = store.selectedJob {
                     JobDetailView(jobID: job.id)
                 } else {
-                    Text("Select a model")
+                    Text("Select a model to see its preview and files.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -22,36 +26,34 @@ struct LibraryView: View {
         .background(Theme.canvas)
     }
 
+    /// Native empty state for the first launch, before any model exists.
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "cube.transparent")
-                .font(.system(size: 44, weight: .ultraLight))
-                .foregroundStyle(.secondary)
-            Text("No models yet").font(.title3.weight(.medium))
-            Text("Generate one in the Studio. Finished models appear here with previews, exports and stereo pairs.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+        ContentUnavailableView {
+            Label("No models yet", systemImage: "cube.transparent")
+        } description: {
+            Text("Generate a model in Studio. Finished models appear here with a preview, print check, exports and spatial media.")
+        } actions: {
             Button("Open Studio") { store.section = .studio }
                 .buttonStyle(.borderedProminent)
-                .padding(.top, 4)
                 .help("Go to Studio and create a model")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Horizontal strip of recent models. The selected tile gets an accent
+    /// border, a heavier title and a screen-reader value.
     private var thumbnailStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            LazyHStack(spacing: 12) {
                 ForEach(store.jobs) { job in
+                    let selected = store.selectedJobID == job.id
                     Button {
                         store.selectedJobID = job.id
                     } label: {
                         VStack(spacing: 4) {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.black.opacity(0.25))
+                                    .fill(.quaternary)
                                 if let url = job.thumbURL, let image = NSImage(contentsOf: url) {
                                     Image(nsImage: image)
                                         .resizable()
@@ -65,17 +67,18 @@ struct LibraryView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(store.selectedJobID == job.id ? Color.accentColor : Color.clear, lineWidth: 2)
+                                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 2)
                             )
                             Text(job.title)
-                                .font(.system(size: 9))
+                                .font(.caption.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? Color.primary : Color.secondary)
                                 .lineLimit(1)
-                                .frame(width: 70)
-                                .foregroundStyle(.secondary)
+                                .frame(width: 76)
                         }
                     }
                     .buttonStyle(.plain)
-                    .help("Select \(job.title) to see its preview, files and spatial photos")
+                    .help("Select \(job.title) to see its preview, files and spatial media")
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
                 }
             }
             .padding(.horizontal, 16)
@@ -85,6 +88,7 @@ struct LibraryView: View {
     }
 }
 
+/// One model in detail: SceneKit viewer beside a native scrolling inspector.
 struct JobDetailView: View {
     @EnvironmentObject private var store: EngineStore
     let jobID: String
@@ -104,51 +108,62 @@ struct JobDetailView: View {
                 viewer(job)
                     .frame(minWidth: 420)
                 inspector(job)
-                    .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+                    .frame(minWidth: 300, idealWidth: 350, maxWidth: 420)
             }
             .task(id: "\(job.id)-\(job.status)-\(job.outputs.count)") {
                 if job.isDone { await store.prepareUSDZ(for: job) }
             }
         } else {
-            Text("This model is gone.").foregroundStyle(.secondary)
+            ContentUnavailableView("Model not found", systemImage: "cube", description: Text("This model was removed or its files were moved."))
         }
     }
 
+    // MARK: - Viewer
+
+    /// SceneKit preview. Progress and preview messages sit on a system
+    /// material so they stay readable over the dark 3D viewport in either
+    /// appearance.
     private func viewer(_ job: Job) -> some View {
         ZStack(alignment: .bottomLeading) {
             ModelViewer(url: job.usdzOutput.map { $0.url })
             HStack(spacing: 10) {
                 if job.isRunning {
                     ProgressView(value: Double(job.progress), total: 100)
-                        .frame(width: 180)
+                        .frame(width: 160)
                         .help("Job progress: \(job.progress)%")
                     Text(job.stage.isEmpty ? "Working…" : job.stage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
                         .help("Current step in the generation pipeline")
                 } else if job.usdzOutput == nil {
                     Text(store.preparingPreview.contains(job.id) ? "Preparing preview…" : "No preview yet")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(14)
         }
-        .background(Color.black.opacity(0.25))
     }
+
+    // MARK: - Inspector
 
     private func inspector(_ job: Job) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(job.title)
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        statusPill(job)
-                        Text(job.engine.isEmpty ? job.mode : job.engine)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        statusLabel(job)
+                        if !job.engine.isEmpty {
+                            Text(job.engine)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 if !job.prompt.isEmpty, job.prompt != job.title {
@@ -158,43 +173,63 @@ struct JobDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let error = job.error, !error.isEmpty {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
                         .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help("Job error: \(error)")
                 }
+                Divider()
                 stats(job)
-                if job.hasMedia { mediaPanel(job) }
+                if job.hasMedia {
+                    Divider()
+                    mediaPanel(job)
+                }
+                Divider()
                 exportPanel(job)
+                Divider()
                 spatialPanel(job)
+                Divider()
                 filesPanel(job)
+                Divider()
                 logsPanel(job)
+                Divider()
                 Button(role: .destructive) {
                     Task { await store.deleteJob(job.id) }
                 } label: {
                     Label("Delete model", systemImage: "trash")
+                        .font(.callout)
                 }
                 .buttonStyle(.borderless)
-                .font(.caption)
+                .foregroundStyle(.red)
                 .help("Delete this model and all of its files")
             }
             .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color.black.opacity(0.18))
+        .background(Theme.canvas)
     }
 
-    private func statusPill(_ job: Job) -> some View {
+    /// Status as symbol plus text. Uses the same green/orange/red meaning as
+    /// the rest of the app, with a shape and label so color is never alone.
+    private func statusLabel(_ job: Job) -> some View {
         let color: Color = job.isDone ? .green : (job.isRunning ? .orange : .red)
-        return Text(job.isRunning ? "\(job.progress)%" : job.status.capitalized)
-            .font(.system(size: 10, weight: .semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.18), in: Capsule())
+        let symbol = job.isDone ? "checkmark.circle.fill" : (job.isRunning ? "hourglass" : "exclamationmark.triangle.fill")
+        let text = job.isRunning ? "\(job.progress)%" : job.status.capitalized
+        return Label(text, systemImage: symbol)
+            .font(.callout.weight(.medium))
             .foregroundStyle(color)
             .help(job.isRunning ? "Job is running" : "Job status: \(job.status)")
     }
 
+    // MARK: - Print check
+
+    /// Print report values. Labels are secondary; values use tabular digits so
+    /// numbers line up and stay readable.
     private func stats(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text("Print check")
+                .font(.headline)
             statRow("Size", job.extentText)
             statRow("Triangles", job.facesText)
             statRow("Volume", job.volumeText)
@@ -206,26 +241,34 @@ struct JobDetailView: View {
                 statRow("Height", source == "depth" ? "AI depth" : "Brightness")
             }
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func statRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
             Spacer()
-            Text(value).font(.caption.monospacedDigit())
+            Text(value)
+                .font(.callout.monospacedDigit())
+                .multilineTextAlignment(.trailing)
         }
     }
 
+    // MARK: - Video frames
+
+    /// Contact sheet and frame strip for video inputs. The best frame is
+    /// labelled with the word "Best", not a colored star alone.
     private func mediaPanel(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Video frames")
                     .font(.headline)
                     .accessibilityIdentifier("library.media-panel")
                 Spacer()
-                Text("Best frame used").font(.caption2).foregroundStyle(.secondary)
+                Text("Best frame used for this model")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if let contact = job.contactSheetPath {
                 Button {
@@ -240,10 +283,10 @@ struct JobDetailView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         } else {
                             Label("Contact sheet", systemImage: "photo.on.rectangle")
-                                .font(.caption)
+                                .font(.callout)
                         }
                         Text("Contact sheet")
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,7 +298,7 @@ struct JobDetailView: View {
             }
             if !job.mediaFrames.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    LazyHStack(spacing: 8) {
                         ForEach(Array(job.mediaFrames.enumerated()), id: \.offset) { index, frame in
                             let path = (frame["path"] as? String) ?? ""
                             let time = (frame["time"] as? Double) ?? 0
@@ -264,20 +307,26 @@ struct JobDetailView: View {
                                 if !path.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                             } label: {
                                 VStack(spacing: 2) {
-                                    if !path.isEmpty, let thumb = NSImage(contentsOfFile: path) {
-                                        Image(nsImage: thumb)
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fill)
-                                            .frame(width: 76, height: 62)
-                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                    } else {
+                                    ZStack {
                                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(Color.black.opacity(0.25))
-                                            .frame(width: 76, height: 62)
+                                            .fill(.quaternary)
+                                        if !path.isEmpty, let thumb = NSImage(contentsOfFile: path) {
+                                            Image(nsImage: thumb)
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(width: 76, height: 62)
+                                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        }
                                     }
-                                    Text(String(format: "%.1f", time) + "s" + (best ? " ★" : ""))
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(best ? Color.green : Color.secondary)
+                                    .frame(width: 76, height: 62)
+                                    Text(String(format: "%.1fs", time))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    if best {
+                                        Text("Best")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
                                 }
                             }
                             .buttonStyle(.plain)
@@ -288,26 +337,31 @@ struct JobDetailView: View {
                 }
             }
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    // MARK: - Export
+
+    /// Every written mesh file (click to reveal in Finder) plus a menu for
+    /// exporting the same model in another format.
     private func exportPanel(_ job: Job) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Export").font(.headline)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Export")
+                .font(.headline)
             ForEach(job.outputs.filter { $0.kind == "mesh" }, id: \.id) { output in
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([output.url])
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "doc")
+                            .foregroundStyle(.secondary)
                         Text(output.label.isEmpty ? output.name : output.label)
                             .lineLimit(1)
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: Int64(output.size), countStyle: .file))
                             .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
-                    .font(.caption)
+                    .font(.callout)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -321,17 +375,16 @@ struct JobDetailView: View {
                 }
             } label: {
                 Label("Add another format", systemImage: "plus")
-                    .font(.caption)
+                    .font(.callout)
             }
             .menuStyle(.borderlessButton)
-            .frame(maxWidth: 200, alignment: .leading)
+            .frame(maxWidth: 220, alignment: .leading)
             .disabled(job.isRunning)
             .help("Export another 3D format from this same model")
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    /// Formats the engine can write that this job does not contain yet.
     private func missingFormats(_ job: Job) -> [String] {
         let present = Set(job.outputs.map { $0.type })
         let ids = store.formats.compactMap { item -> String? in
@@ -345,16 +398,21 @@ struct JobDetailView: View {
         return all.filter { !present.contains($0) }
     }
 
+    // MARK: - Spatial
+
+    /// Apple spatial video/photo and flat fallback controls. All original
+    /// controls, tooltips and accessibility identifiers stay in place; the
+    /// layout only wraps and labels them so nothing clips in a narrow inspector.
     private func spatialPanel(_ job: Job) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Spatial").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Spatial")
+                    .font(.headline)
                 Spacer()
                 if !job.spatialFiles.isEmpty {
                     Button("Reveal files") {
                         NSWorkspace.shared.activateFileViewerSelecting(job.spatialFiles.map { URL(fileURLWithPath: $0) })
                     }
-                    .font(.caption)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .help("Reveal the Apple spatial video, HEIC photo, flat stereo images, MP4 and metadata in Finder")
@@ -374,62 +432,82 @@ struct JobDetailView: View {
                         )
                     }
                 }
-                .font(.caption)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(job.isRunning || job.spatialStatus == "running")
                 .help("Render the Apple spatial video (.mov), Apple spatial photo (.heic) and selected fallback files")
                 .accessibilityIdentifier("library.make-spatial")
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Toggle("Apple spatial video · MV-HEVC .mov", isOn: $spatialVideo)
                     .toggleStyle(.checkbox)
-                    .font(.caption)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help("Write a stereo-tagged MV-HEVC QuickTime spatial video (macOS 15+)")
                     .accessibilityIdentifier("library.spatial-video")
                 Toggle("Apple spatial photo · stereo HEIC", isOn: $spatialPhoto)
                     .toggleStyle(.checkbox)
-                    .font(.caption)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help("Write a stereo HEIC spatial photo with spatial metadata and stereo group")
                     .accessibilityIdentifier("library.spatial-photo")
                 Toggle("Flat stereo pack · images, MP4, disparity, MPO", isOn: $spatialFlat)
                     .toggleStyle(.checkbox)
-                    .font(.caption)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help("Write the flat fallback pack: left/right images, depth, geometric disparity, side-by-side MP4, cross-eye, anaglyph and MPO")
                     .accessibilityIdentifier("library.spatial-flat")
             }
-            HStack(spacing: 10) {
-                Picker("", selection: $spatialWidth) {
-                    Text("640 px").tag(640)
-                    Text("900 px").tag(900)
-                    Text("1200 px").tag(1200)
-                    Text("1500 px").tag(1500)
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Image width")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Image width", selection: $spatialWidth) {
+                        Text("640 px").tag(640)
+                        Text("900 px").tag(900)
+                        Text("1200 px").tag(1200)
+                        Text("1500 px").tag(1500)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(width: 100, alignment: .leading)
+                    .help("Image width for the stereo render")
+                    .accessibilityIdentifier("library.spatial-width")
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(width: 100)
-                .help("Image width for the stereo render")
-                .accessibilityIdentifier("library.spatial-width")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Separation · \(spatialSeparation, specifier: "%.1f")%").font(.caption2).foregroundStyle(.secondary)
+                    Text("Separation · \(spatialSeparation, specifier: "%.1f")%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                     Slider(value: $spatialSeparation, in: 0.5...9.0, step: 0.1)
                         .frame(width: 120)
                         .help("Distance between the left and right eye views")
                         .accessibilityIdentifier("library.spatial-separation")
                 }
             }
-            HStack(spacing: 10) {
-                Picker("Duration", selection: $spatialSeconds) {
-                    Text("1 s").tag(1.0)
-                    Text("2 s").tag(2.0)
-                    Text("3 s").tag(3.0)
-                    Text("5 s").tag(5.0)
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Duration")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Duration", selection: $spatialSeconds) {
+                        Text("1 s").tag(1.0)
+                        Text("2 s").tag(2.0)
+                        Text("3 s").tag(3.0)
+                        Text("5 s").tag(5.0)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(width: 100, alignment: .leading)
+                    .help("Duration of the Apple spatial video in seconds")
+                    .accessibilityIdentifier("library.spatial-duration")
                 }
-                .pickerStyle(.menu)
-                .font(.caption)
-                .frame(width: 130)
-                .help("Duration of the Apple spatial video in seconds")
-                .accessibilityIdentifier("library.spatial-duration")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Disparity · \(spatialDisparity, specifier: "%+.1f")%").font(.caption2).foregroundStyle(.secondary)
+                    Text("Disparity · \(spatialDisparity, specifier: "%+.1f")%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                     Slider(value: $spatialDisparity, in: -10.0...10.0, step: 0.5)
                         .frame(width: 120)
                         .help("Horizontal disparity adjustment in percent for spatial presentation")
@@ -437,62 +515,79 @@ struct JobDetailView: View {
                 }
             }
             if job.spatialStatus == "running" {
-                ProgressView(value: Double((job.spatial["progress"] as? Int) ?? 0), total: 100)
-                    .help((job.spatial["stage"] as? String) ?? "Rendering the spatial export")
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: Double((job.spatial["progress"] as? Int) ?? 0), total: 100)
+                        .help((job.spatial["stage"] as? String) ?? "Rendering the spatial export")
+                    if let stage = job.spatial["stage"] as? String, !stage.isEmpty {
+                        Text(stage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            if job.spatialStatus == "done" {
-                Text(job.spatialSummary)
-                    .font(.caption)
+            // Only show the verified summary when the last export actually
+            // recorded per-format statuses. Legacy jobs keep their image strip
+            // without a "nothing verified" line that would contradict it.
+            let spatialSummary = job.spatialStatus == "done" ? job.spatialSummary : ""
+            if !spatialSummary.isEmpty {
+                Text(spatialSummary)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help("Verified spatial outputs from the last export")
                     .accessibilityIdentifier("library.spatial-summary")
             }
             if job.spatialStatus == "error", let error = job.spatial["error"] as? String {
-                Text(error).font(.caption).foregroundStyle(.orange)
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help("Spatial export error")
                     .accessibilityIdentifier("library.spatial-error")
             }
             if !job.spatialWarnings.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(job.spatialWarnings, id: \.self) { warning in
-                        Label(warning, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
                             .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
                             .help("Spatial export warning: \(warning)")
                     }
                 }
                 .accessibilityIdentifier("library.spatial-warnings")
             }
-            HStack(spacing: 8) {
-                if let path = job.spatialVideoPath {
-                    Button("Open spatial video") {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            if job.spatialVideoPath != nil || job.spatialPhotoPath != nil || job.spatialSbsVideoPath != nil {
+                // Can hold up to three buttons; wraps instead of clipping at
+                // the inspector's narrowest width.
+                FlowLayout(spacing: 8) {
+                    if let path = job.spatialVideoPath {
+                        Button("Open spatial video") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Open the MV-HEVC spatial video in QuickTime Player")
+                        .accessibilityIdentifier("library.open-spatial-video")
                     }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Open the MV-HEVC spatial video in QuickTime Player")
-                    .accessibilityIdentifier("library.open-spatial-video")
-                }
-                if let path = job.spatialPhotoPath {
-                    Button("Open spatial photo") {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    if let path = job.spatialPhotoPath {
+                        Button("Open spatial photo") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Open the stereo HEIC spatial photo in Preview or Photos")
+                        .accessibilityIdentifier("library.open-spatial-photo")
                     }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Open the stereo HEIC spatial photo in Preview or Photos")
-                    .accessibilityIdentifier("library.open-spatial-photo")
-                }
-                if let path = job.spatialSbsVideoPath {
-                    Button("Open SBS MP4") {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    if let path = job.spatialSbsVideoPath {
+                        Button("Open SBS MP4") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Open the flat side-by-side stereo MP4 fallback")
+                        .accessibilityIdentifier("library.open-spatial-mp4")
                     }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Open the flat side-by-side stereo MP4 fallback")
-                    .accessibilityIdentifier("library.open-spatial-mp4")
                 }
             }
             let images = job.spatialFiles.filter {
@@ -501,22 +596,28 @@ struct JobDetailView: View {
             }
             if images.isEmpty {
                 Text("True left/right renders become an Apple MV-HEVC spatial video, a stereo HEIC photo and a flat fallback pack (images, depth, disparity, side-by-side MP4, cross-eye, anaglyph and MPO).")
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    LazyHStack(spacing: 8) {
                         ForEach(images, id: \.self) { path in
                             Button {
                                 NSWorkspace.shared.open(URL(fileURLWithPath: path))
                             } label: {
-                                if let image = NSImage(contentsOfFile: path) {
-                                    Image(nsImage: image)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(width: 92, height: 92)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(.quaternary)
+                                    if let image = NSImage(contentsOfFile: path) {
+                                        Image(nsImage: image)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                            .frame(width: 92, height: 92)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
                                 }
+                                .frame(width: 92, height: 92)
                             }
                             .buttonStyle(.plain)
                             .help("Open \((path as NSString).lastPathComponent) in the default image viewer")
@@ -525,17 +626,19 @@ struct JobDetailView: View {
                 }
             }
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
+
+    // MARK: - Log and files
 
     private func logsPanel(_ job: Job) -> some View {
         DisclosureGroup {
+            // LazyVStack: the log is capped at 80 lines, but it still mounts
+            // only the rows that are visible when the disclosure is open.
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(job.logs.suffix(80), id: \.self) { line in
                         Text(line)
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -544,20 +647,22 @@ struct JobDetailView: View {
             }
             .frame(maxHeight: 160)
         } label: {
-            Text("Job log").font(.caption.weight(.medium))
+            Text("Job log")
+                .font(.callout.weight(.medium))
         }
         .help("Show the full log for this job")
     }
 
     /// Inputs and generated files for this job, each with a Reveal button.
-    /// (Older builds accidentally showed the log twice here.)
     private func filesPanel(_ job: Job) -> some View {
         DisclosureGroup {
+            // LazyVStack: inputs are capped at 12 and outputs at the format
+            // list, but visible-only rendering keeps large jobs cheap.
             ScrollView {
-                VStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 5) {
                     if job.inputs.isEmpty && job.outputs.isEmpty {
                         Text("No files attached yet.")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     ForEach(job.inputs, id: \.id) { input in
@@ -573,7 +678,8 @@ struct JobDetailView: View {
             }
             .frame(maxHeight: 180)
         } label: {
-            Text("Files · \(job.inputs.count + job.outputs.count)").font(.caption.weight(.medium))
+            Text("Files · \(job.inputs.count + job.outputs.count)")
+                .font(.callout.weight(.medium))
         }
         .help("Show the input and output files for this job")
     }
@@ -585,10 +691,11 @@ struct JobDetailView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc")
+                    .foregroundStyle(.secondary)
                 Text(title).lineLimit(1)
                 Spacer()
             }
-            .font(.caption)
+            .font(.callout)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

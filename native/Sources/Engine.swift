@@ -59,7 +59,10 @@ struct Job: Identifiable, Equatable {
         if (spatial["video"] as? String) == "ready" { parts.append("MV-HEVC spatial video") }
         if (spatial["photo"] as? String) == "ready" { parts.append("stereo HEIC spatial photo") }
         if (spatial["flat"] as? String) == "ready" { parts.append("flat stereo pack") }
-        return parts.isEmpty ? "No verified spatial files yet" : parts.joined(separator: " + ")
+        // An empty string means there is no verified summary to show. Older
+        // jobs can have stereo images without per-format statuses; the Library
+        // then shows only the image strip instead of a contradictory message.
+        return parts.joined(separator: " + ")
     }
     var mediaFrames: [[String: Any]] { (media["frames"] as? [[String: Any]]) ?? [] }
     var contactSheetPath: String? { (media["contact_sheet"] as? [String: Any])?["path"] as? String }

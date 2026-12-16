@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Root window layout: a native macOS sidebar for the four top-level places,
+/// a detail pane for the selected place, and one shared toolbar.
+///
+/// The detail pane uses system window colors instead of a hard-coded dark
+/// canvas, so the app follows the Mac's Light/Dark appearance setting.
 struct ContentView: View {
     @EnvironmentObject private var store: EngineStore
     @State private var highlightedSection: AppSection? = .studio
@@ -14,17 +19,16 @@ struct ContentView: View {
                 .background(Theme.canvas)
         }
         .toolbar {
-            ToolbarItem(placement: .status) {
-                statusBadge
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     Task { await store.generate() }
                 } label: {
-                    Label(store.busy ? "Working…" : "Generate", systemImage: "bolt.fill")
+                    Label(store.busy ? "Working…" : "Generate", systemImage: "cube")
                 }
                 .disabled(store.busy || store.state != .ready)
-                .help("Generate a model from the prompt and attachments")
+                .help("Generate a model from the prompt and attachments (⌘↩)")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     if let job = store.selectedJob, let dir = URL(string: "file://" + job.jobDir) {
                         NSWorkspace.shared.activateFileViewerSelecting([dir])
@@ -42,7 +46,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: Sidebar
+    // MARK: - Sidebar
 
     private var sidebar: some View {
         List(selection: $highlightedSection) {
@@ -54,7 +58,7 @@ struct ContentView: View {
                 }
             }
             if !store.jobs.isEmpty {
-                Section("Recent") {
+                Section("Recent models") {
                     ForEach(store.jobs.prefix(30)) { job in
                         JobRow(job: job)
                             .tag(Optional<AppSection>.none)
@@ -66,7 +70,7 @@ struct ContentView: View {
                             .help("Open \(job.title) in the Library")
                             .listRowBackground(
                                 store.selectedJobID == job.id && store.section == .library
-                                    ? Color.accentColor.opacity(0.16)
+                                    ? Color.accentColor.opacity(0.15)
                                     : Color.clear
                             )
                     }
@@ -75,17 +79,24 @@ struct ContentView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Divider()
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(engineColor)
-                        .frame(width: 7, height: 7)
+                // One engine-status line for the whole window. The symbol,
+                // text and color each carry the state, so color is never the
+                // only signal. The toolbar button area stays free of a second
+                // copy of this status.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: EngineStatusStyle.symbol(for: store.state))
+                        .foregroundStyle(EngineStatusStyle.color(for: store.state))
+                        .font(.caption)
+                        .accessibilityHidden(true)
                     Text(engineText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help("Engine status: \(engineText)")
+                        .accessibilityIdentifier("sidebar.engine-status")
                 }
                 // The only external link in the app: support the author.
                 Link(destination: URL(string: "https://buymeacoffee.com/einnovoeg")!) {
@@ -93,9 +104,10 @@ struct ContentView: View {
                         .font(.caption)
                 }
                 .help("Support 3DAI development on Buy Me a Coffee")
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
             }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: highlightedSection) { _, newValue in
             if let newValue { store.section = newValue }
@@ -105,17 +117,16 @@ struct ContentView: View {
         }
     }
 
-    // MARK: Detail
-
-    /// Hover hint for a sidebar section.
     private func sectionHint(_ section: AppSection) -> String {
         switch section {
         case .studio: return "Studio: make a model from a prompt, photo, video or 3D file"
         case .library: return "Library: preview saved models, exports and Apple spatial photos and videos"
         case .convert: return "Convert: change any 3D file into another format"
-        case .settings: return "Settings: engine folder, model paths and data folder"
+        case .settings: return "Settings: model downloads, folders, voice and optional keys"
         }
     }
+
+    // MARK: - Detail
 
     @ViewBuilder
     private var detail: some View {
@@ -131,14 +142,6 @@ struct ContentView: View {
         }
     }
 
-    private var engineColor: Color {
-        switch store.state {
-        case .ready: return .green
-        case .starting: return .orange
-        case .failed: return .red
-        }
-    }
-
     private var engineText: String {
         switch store.state {
         case .ready: return "Engine ready"
@@ -146,18 +149,48 @@ struct ContentView: View {
         case .failed(let message): return message
         }
     }
+}
 
-    private var statusBadge: some View {
-        HStack(spacing: 6) {
-            Circle().fill(engineColor).frame(width: 7, height: 7)
-            Text(engineText).font(.caption).foregroundStyle(.secondary)
+// MARK: - Shared colors and status style
+
+/// Semantic colors for chrome and surfaces. These follow the system
+/// Light/Dark appearance and increase-contrast settings, so no screen hard-codes
+/// a dark gradient or white-on-black translucency.
+enum Theme {
+    /// Window background behind scrollable pages.
+    static let canvas = Color(nsColor: .windowBackgroundColor)
+    /// Opaque surface for grouped settings rows, drop targets and inset panels.
+    static let panel = Color(nsColor: .controlBackgroundColor)
+    /// Surface for editable text areas.
+    static let field = Color(nsColor: .textBackgroundColor)
+    /// Hairline border for drop targets, chips and grouped panels.
+    static let stroke = Color(nsColor: .separatorColor)
+}
+
+/// Shared glyph and color for the engine state. The glyph is always shown next
+/// to a text label, so a color-blind user can still tell the three states apart.
+enum EngineStatusStyle {
+    static func color(for state: EngineState) -> Color {
+        switch state {
+        case .ready: return .green
+        case .starting: return .orange
+        case .failed: return .red
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.5), in: Capsule())
+    }
+
+    static func symbol(for state: EngineState) -> String {
+        switch state {
+        case .ready: return "checkmark.circle.fill"
+        case .starting: return "hourglass"
+        case .failed: return "exclamationmark.triangle.fill"
+        }
     }
 }
 
+// MARK: - Sidebar job row
+
+/// One recent model in the sidebar: thumbnail, title and a one-line truth
+/// summary (error, progress stage, or print size).
 struct JobRow: View {
     let job: Job
 
@@ -169,7 +202,7 @@ struct JobRow: View {
                     .font(.callout)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -193,14 +226,14 @@ struct JobRow: View {
     private var thumbnail: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.black.opacity(0.25))
+                .fill(.quaternary)
             if let url = job.thumbURL, let image = NSImage(contentsOf: url) {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
                 Image(systemName: symbol)
-                    .font(.system(size: 14))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
@@ -208,22 +241,15 @@ struct JobRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
+    /// Engine glyph for jobs without a rendered thumbnail. No sparkle icon:
+    /// every engine gets a symbol that describes what it produces.
     private var symbol: String {
         switch job.engine {
         case "ai3d": return "cube.transparent"
         case "relief", "lithophane": return "square.stack.3d.up"
         case "import": return "arrow.triangle.2.circlepath"
-        default: return "sparkles"
+        case "cloud": return "cloud"
+        default: return "cube"
         }
     }
-}
-
-enum Theme {
-    static let canvas = LinearGradient(
-        colors: [Color(red: 0.09, green: 0.10, blue: 0.13), Color(red: 0.06, green: 0.07, blue: 0.09)],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-    static let card = Color.white.opacity(0.045)
-    static let stroke = Color.white.opacity(0.08)
 }

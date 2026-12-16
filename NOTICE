@@ -22,18 +22,13 @@ app/vendor/sf3d/LICENSE.md (upstream: https://stability.ai/community-license).
 
 "Powered by Stability AI" is shown in the 3DAI user interface and documentation.
 
-2. Three.js
------------
-Three.js is Copyright © 2010-2025 three.js authors and is licensed under the
-MIT License. The full license text is at app/web/vendor/THREE-LICENSE.
-
-3. Other optional components
+2. Other optional components
 ----------------------------
-Depth Anything V2, OpenCLIP/CLIP and Blender are optional external components
-and are not bundled with 3DAI. Their licenses belong to their respective
-authors. See THIRD_PARTY_NOTICES.md for details.
+Depth Anything V2, OpenCLIP/CLIP, rembg and Blender are optional external
+components and are not bundled with 3DAI. Their licenses belong to their
+respective authors. See THIRD_PARTY_NOTICES.md for details.
 
-4. Python dependencies
+3. Python dependencies
 ----------------------
 The Python packages listed in app/requirements*.txt are not bundled in this
 repository; they are installed from PyPI under their own licenses. See

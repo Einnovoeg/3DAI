@@ -20,7 +20,6 @@ import numpy as np
 from . import APP_NAME, PACKAGE_VERSION
 
 APP_DIR = Path(__file__).resolve().parent.parent
-WEB_DIR = APP_DIR / "web"
 DATA_DIR = Path(os.environ.get("FORGE_DATA", str(APP_DIR / "data"))).resolve()
 JOBS_DIR = DATA_DIR / "jobs"
 CONFIG_PATH = DATA_DIR / "config.json"
@@ -91,7 +90,7 @@ def new_job_id() -> str:
 
 
 def ensure_dirs() -> None:
-    for path in (DATA_DIR, JOBS_DIR, WEB_DIR):
+    for path in (DATA_DIR, JOBS_DIR):
         path.mkdir(parents=True, exist_ok=True)
 
 

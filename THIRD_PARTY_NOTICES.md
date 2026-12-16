@@ -8,14 +8,6 @@ Each component remains under its own license.
 
 ## Bundled in this repository
 
-### Three.js
-
-- **Project:** three.js — <https://threejs.org> / <https://github.com/mrdoob/three.js>
-- **Files:** `app/web/vendor/three.module.js`, `app/web/vendor/addons/**`
-- **License:** MIT License
-- **Copyright:** © 2010-2025 three.js authors
-- **License text:** `app/web/vendor/THREE-LICENSE`
-
 ### Stable Fast 3D (Stability AI)
 
 - **Project:** Stable Fast 3D — <https://github.com/Stability-AI/stable-fast-3d>
@@ -25,7 +17,7 @@ Each component remains under its own license.
 - **Copyright:** © Stability AI Ltd. All Rights Reserved
 - **License text:** `app/vendor/sf3d/LICENSE.md`
 - **Required attribution notice:** “This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved.”
-- **UI attribution:** “Powered by Stability AI” is shown in the Web Studio (footer, Settings, Help), in the macOS app (Settings → About), and in `README.md`.
+- **UI attribution:** “Powered by Stability AI” is shown in the macOS app (Settings → About), and in `README.md`.
 - **Changes made to the bundled copy (as required by the license):**
   - `texture_baker` is patched so its Metal baker uses its own command queue and can run off the main thread.
   - DINOv2 and CLIP tokenizers load from local configuration/weight files instead of downloading from Hugging Face at run time.
@@ -70,22 +62,17 @@ distributed in this repository, and they are disabled or absent by default.
 - **License:** GNU General Public License v3 (Blender is invoked as a separate external program; it is not linked into 3DAI)
 - **Use in 3DAI:** optional DAE, FBX and BLEND import/export. Not bundled.
 
-### cloudflared
-
-- **Project:** Cloudflare Tunnel client — <https://github.com/cloudflare/cloudflared>, Copyright © Cloudflare, Inc.
-- **License:** Apache License 2.0
-- **Use in 3DAI:** optional temporary HTTPS tunnel for WebXR headsets and phone viewing. Not bundled.
-
 ### ffmpeg / ffprobe
 
 - **Project:** FFmpeg — <https://ffmpeg.org>
 - **License:** LGPL/GPL depending on the build (invoked as an external program)
-- **Use in 3DAI:** optional video keyframe extraction. Not bundled.
+- **Use in 3DAI:** optional video keyframe extraction and the flat side-by-side stereo MP4 fallback. Not bundled.
 
-### Pinokio
+### faster-whisper (optional voice fallback)
 
-- **Project:** Pinokio — <https://pinokio.co>
-- **Use in 3DAI:** optional one-click launcher for the Web Studio. Not bundled.
+- **Project:** faster-whisper — <https://github.com/SYSTRAN/faster-whisper>
+- **License:** MIT License
+- **Use in 3DAI:** optional offline speech-to-text fallback for Studio Speak. Not bundled.
 
 ---
 
@@ -96,9 +83,6 @@ package metadata (`pip show <package>`), the PyPI page or `env/lib/python*/site-
 
 | Package | Project | License (upstream) |
 | --- | --- | --- |
-| FastAPI | <https://github.com/fastapi/fastapi> | MIT |
-| Uvicorn | <https://github.com/encode/uvicorn> | BSD-3-Clause |
-| python-multipart | <https://github.com/Kludex/python-multipart> | Apache-2.0 |
 | NumPy | <https://numpy.org> | BSD-3-Clause |
 | SciPy | <https://scipy.org> | BSD-3-Clause |
 | scikit-image | <https://scikit-image.org> | BSD-3-Clause |
@@ -108,8 +92,6 @@ package metadata (`pip show <package>`), the PyPI page or `env/lib/python*/site-
 | Pillow | <https://python-pillow.org> | MIT-CMU (HPND) |
 | pillow-heif | <https://github.com/bigcat88/pillow_heif> | BSD-3-Clause |
 | httpx | <https://github.com/encode/httpx> | BSD-3-Clause |
-| qrcode | <https://github.com/lincolnloop/python-qrcode> | BSD-3-Clause |
-| pywebview | <https://pywebview.flowrl.com> | BSD-3-Clause |
 | PyTorch | <https://pytorch.org> | BSD-3-Clause |
 | transformers | <https://github.com/huggingface/transformers> | Apache-2.0 |
 | safetensors | <https://github.com/huggingface/safetensors> | Apache-2.0 |

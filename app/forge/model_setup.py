@@ -308,7 +308,7 @@ def build_plan(name: str, client: Optional[httpx.Client] = None) -> Dict[str, An
                         size = int(head.headers.get("content-length") or 0)
                     except Exception as exc:
                         raise DownloadError(
-                            f"Could not reach the download server for {filename}: {exc}"
+                            f"Could not reach the download host for {filename}: {exc}"
                         ) from exc
             else:
                 repo = str(file_spec["repo"])

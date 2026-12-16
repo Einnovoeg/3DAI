@@ -1,6 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Settings: engine status, optional local model downloads, voice fallback,
+/// optional AI/cloud keys, folders and about. Uses the native grouped Form so
+/// it reads like a macOS settings sheet in both Light and Dark appearance.
 struct SettingsView: View {
     @EnvironmentObject private var store: EngineStore
 
@@ -10,8 +13,8 @@ struct SettingsView: View {
     @State private var clipFile: String = ""
     @State private var depthDir: String = ""
     @State private var u2netPath: String = ""
-    @State private var blenderPath: String = ""
-    @State private var saved = false
+    @State private var modelsSaved = false
+    @State private var foldersSaved = false
     @State private var llmBase: String = ""
     @State private var llmModel: String = ""
     @State private var llmKey: String = ""
@@ -25,45 +28,38 @@ struct SettingsView: View {
     @State private var voiceError: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Settings")
-                        .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    Text("Local models, folders and the engine process.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-
-                statusCard
-                modelsCard
-                voiceCard
-                optionalServicesCard
-                pathsCard
-                aboutCard
-            }
-            .padding(28)
-            .frame(maxWidth: 880, alignment: .leading)
-            .frame(maxWidth: .infinity)
+        Form {
+            Section("Engine") { engineSection }
+            Section("Local models") { modelsSection }
+            Section("Voice & transcription") { voiceSection }
+            Section("Optional AI & cloud") { optionalServicesSection }
+            Section("Folders") { foldersSection }
+            Section("About") { aboutSection }
         }
-        .scrollContentBackground(.hidden)
+        .formStyle(.grouped)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
         .background(Theme.canvas)
         .onAppear(perform: load)
     }
 
-    // MARK: Status
+    // MARK: - Engine status
 
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Engine").font(.headline)
+    private var engineSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(engineColor).frame(width: 8, height: 8)
-                Text(engineText).font(.callout)
-                Spacer()
-                if case .ready = store.state {
-                    Text("PID running").font(.caption).foregroundStyle(.secondary)
-                }
+                Image(systemName: EngineStatusStyle.symbol(for: store.state))
+                    .foregroundStyle(EngineStatusStyle.color(for: store.state))
+                Text(engineText)
+                    .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .help("Engine process status")
+            Text("This app starts one Python worker process and stops it when the app quits. It talks over a private pipe: there is no port and no server.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
             if let python = store.capabilities["python"] as? String {
                 statRow("Python", python)
             }
@@ -79,16 +75,7 @@ struct SettingsView: View {
                 statRow("CPU cores", "\(cpus)")
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var engineColor: Color {
-        switch store.state {
-        case .ready: return .green
-        case .starting: return .orange
-        case .failed: return .red
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var engineText: String {
@@ -99,13 +86,12 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Models
+    // MARK: - Local models
 
-    private var modelsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Local models").font(.headline)
+    private var modelsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Models are not bundled and stay on this Mac. Use Download for missing files, or run app/env/bin/python app/model_setup.py download --all in Terminal. Stable Fast 3D is about 4 GB; Depth Anything is about 95 MB.")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             modelRow(
@@ -116,6 +102,7 @@ struct SettingsView: View {
                 pickFile: false,
                 component: "sf3d"
             )
+            Divider()
             modelRow(
                 title: "CLIP ViT-B-32",
                 detail: "Material prediction for SF3D",
@@ -124,6 +111,7 @@ struct SettingsView: View {
                 pickFile: true,
                 component: "clip"
             )
+            Divider()
             modelRow(
                 title: "Depth Anything V2 Small",
                 detail: "AI depth for reliefs",
@@ -132,6 +120,7 @@ struct SettingsView: View {
                 pickFile: false,
                 component: "depth"
             )
+            Divider()
             modelRow(
                 title: "Background removal (u2net)",
                 detail: "Cutout before Stable Fast 3D",
@@ -141,7 +130,11 @@ struct SettingsView: View {
                 component: "u2net",
                 editable: false
             )
-            HStack {
+            Divider()
+            HStack(spacing: 10) {
+                if modelsSaved {
+                    savedLabel("Saved.")
+                }
                 Spacer()
                 Button("Save model paths") {
                     Task {
@@ -150,17 +143,18 @@ struct SettingsView: View {
                             "sf3d_clip_file": clipFile,
                             "depth_dir": depthDir
                         ])
-                        saved = true
+                        modelsSaved = true
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .help("Save the three model paths to this computer")
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// One model row: status symbol and text, path field, folder/file picker
+    /// and the Download/Retry control with live progress and error text.
     private func modelRow(
         title: String,
         detail: String,
@@ -171,18 +165,26 @@ struct SettingsView: View {
         editable: Bool = true
     ) -> some View {
         let known = !store.modelComponent(component).isEmpty
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: !known ? "clock" : (ready ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"))
-                    .foregroundStyle(!known ? Color.secondary : (ready ? Color.green : Color.orange))
-                    .font(.caption)
-                Text(title).font(.callout.weight(.medium))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-                Text(!known ? "Checking…" : (ready ? "Ready" : "Missing"))
-                    .font(.caption2)
-                    .foregroundStyle(!known ? Color.secondary : (ready ? Color.green : Color.orange))
+        let statusText = !known ? "Checking…" : (ready ? "Ready" : "Missing")
+        let statusColor: Color = !known ? .secondary : (ready ? .green : .orange)
+        let statusSymbol = !known ? "clock" : (ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: statusSymbol)
+                    .foregroundStyle(statusColor)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.callout.weight(.medium))
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Text(statusText)
+                    .font(.callout)
+                    .foregroundStyle(statusColor)
                     .accessibilityIdentifier("settings.model-status-\(component)")
-                Spacer()
                 if editable {
                     Button(pickFile ? "File…" : "Folder…") { choose(value: value, file: pickFile) }
                         .buttonStyle(.bordered)
@@ -194,18 +196,21 @@ struct SettingsView: View {
             if editable {
                 TextField("Path", text: value)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Absolute path to the \(title) \(pickFile ? "file" : "folder")")
             } else {
                 Text(value.wrappedValue)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                     .help("Absolute path to the \(title) file")
             }
         }
     }
 
+    /// Download or Retry button plus progress, stage line and error text for
+    /// one optional model component.
     @ViewBuilder
     private func modelDownloadControl(_ component: String) -> some View {
         let info = store.modelComponent(component)
@@ -232,7 +237,7 @@ struct SettingsView: View {
                         .help(stage.isEmpty ? "Downloading model files" : stage)
                     if !stage.isEmpty {
                         Text(stage)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .frame(maxWidth: 150, alignment: .trailing)
@@ -240,7 +245,7 @@ struct SettingsView: View {
                 }
                 if failed && !error.isEmpty {
                     Text(error)
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.orange)
                         .lineLimit(3)
                         .frame(maxWidth: 190, alignment: .trailing)
@@ -265,62 +270,67 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Voice and transcription
+    // MARK: - Voice and transcription
 
-    private var voiceCard: some View {
+    private var voiceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Voice & transcription").font(.headline)
             Text("Speak in Studio uses Apple Speech on this Mac first (needs Microphone and Speech Recognition permission; no key). The same recording is also saved as a temporary WAV. If Apple Speech is off, gives no text, or fails, Studio sends the WAV to the engine fallback below. Audio is deleted after transcription.")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: store.transcriptionReady ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: store.transcriptionReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(store.transcriptionReady ? Color.green : Color.orange)
-                    .font(.caption)
                 Text(store.transcriptionMessage)
-                    .font(.caption)
-                    .foregroundStyle(store.transcriptionReady ? Color(nsColor: .secondaryLabelColor) : Color.orange)
+                    .font(.callout)
+                    .foregroundStyle(store.transcriptionReady ? Color.primary : Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.voice-status")
             }
             .help("Current state of the fallback speech-to-text backend")
 
+            Divider()
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Local transcription command (offline, tried first)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 TextField("whisper-cli -m /path/ggml-base.bin -f {input} -nt", text: $transcribeCmd)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Local command that transcribes the WAV file at {input} and prints the text to stdout")
                     .accessibilityIdentifier("settings.transcribe-cmd")
                 Text("Must contain {input}. The command prints the prompt text to stdout, for example whisper.cpp, faster-whisper or a custom script. Quote paths that contain spaces, like any shell command.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Transcription model (OpenAI-compatible endpoint fallback)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 TextField("whisper-1", text: $transcribeModel)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Model name sent to the OpenAI-compatible /audio/transcriptions endpoint")
                     .accessibilityIdentifier("settings.transcribe-model")
                 Text("The API fallback uses the base URL and LLM API key from Optional AI & cloud below. Leave the local command empty to use it. If neither is set, Studio shows a clear message and links back here.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let voiceError {
-                Text(voiceError)
-                    .font(.caption)
+                Label(voiceError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            Divider()
+            HStack(spacing: 10) {
                 if voiceSaved {
-                    Text("Saved.").font(.caption).foregroundStyle(.green)
+                    savedLabel("Saved.")
                 }
                 Spacer()
                 Button("Save voice settings") {
@@ -331,8 +341,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.save-voice")
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func saveVoiceSettings() async {
@@ -355,65 +364,73 @@ struct SettingsView: View {
         voiceSaved = true
     }
 
-    // MARK: Optional AI, cloud and custom engine settings
+    // MARK: - Optional AI, cloud and custom engine settings
 
-    private var optionalServicesCard: some View {
+    private var optionalServicesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Optional AI & cloud").font(.headline)
-            Text("Everything local works without keys. Keys are stored in the engine's local config file (mode 600) and are never shown again after saving.")
-                .font(.caption)
+            Text("Everything local works without keys. Keys are stored in the engine's local config file (mode 600) and are never shown again after saving. Requests go out only when you use a feature that needs them.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("OpenAI-compatible base URL (AI designer, file descriptions, voice transcription)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 TextField("https://api.openai.com/v1", text: $llmBase)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Base URL of any OpenAI-compatible API, including local Ollama at http://127.0.0.1:11434/v1")
-                Text("Model").font(.caption).foregroundStyle(.secondary)
+                Text("Model")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 TextField("gpt-4o-mini", text: $llmModel)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Chat and vision model name used for the AI designer and file descriptions")
                 Text("LLM API key \(keyState("llm_api_key_set")) — also used for voice transcription")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 SecureField("Leave blank to keep the saved key", text: $llmKey)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
-                    .help("API key for the OpenAI-compatible server; leave blank to keep the saved key")
+                    .font(.system(.callout, design: .monospaced))
+                    .help("API key for the OpenAI-compatible API; leave blank to keep the saved key")
             }
 
             Divider()
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("fal.ai API key \(keyState("fal_key_set"))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 SecureField("Leave blank to keep the saved key", text: $falKey)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("API key for the optional Cloud 3D engine on fal.ai")
                 Text("Replicate token \(keyState("replicate_token_set"))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 SecureField("Leave blank to keep the saved token", text: $replicateToken)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("API token for the optional Cloud 3D engine on Replicate")
                 Text("Custom engine command template")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 TextField("python /path/to/generator.py --image {input} --out {output}", text: $commandTemplate)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.callout, design: .monospaced))
                     .help("Shell command run locally by the Custom engine; placeholders {input}, {prompt}, {output} and {jobdir} are shell-quoted")
                 Text("Add {prompt} or {jobdir} if needed. The command must write a mesh to {output}.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
+            Divider()
+            HStack(spacing: 10) {
                 if servicesSaved {
-                    Text("Saved.").font(.caption).foregroundStyle(.green)
+                    savedLabel("Saved.")
                 }
                 Spacer()
                 Button("Save AI & cloud settings") {
@@ -423,8 +440,7 @@ struct SettingsView: View {
                 .help("Save the optional LLM, fal.ai, Replicate and custom command settings")
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func keyState(_ flag: String) -> String {
@@ -451,17 +467,15 @@ struct SettingsView: View {
         servicesSaved = true
     }
 
-    // MARK: Paths
+    // MARK: - Folders
 
-    private var pathsCard: some View {
+    private var foldersSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Folders").font(.headline)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Engine folder").font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    TextField("app folder with worker.py", text: $enginePath)
+                HStack(spacing: 8) {
+                    TextField("Engine folder", text: $enginePath)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(.callout, design: .monospaced))
                         .help("Absolute path to the engine folder that contains worker.py")
                     Button("Choose…") {
                         let panel = NSOpenPanel()
@@ -472,16 +486,17 @@ struct SettingsView: View {
                     .controlSize(.small)
                     .help("Choose the engine folder that contains worker.py")
                 }
-                Text("Restart the app after changing this.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Text("The engine folder that contains worker.py. Restart the app after changing it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Job data folder").font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    TextField("Where models are stored", text: $dataPath)
+                HStack(spacing: 8) {
+                    TextField("Job data folder", text: $dataPath)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(.callout, design: .monospaced))
                         .help("Folder where jobs, exports and spatial photos are saved")
                     Button("Choose…") {
                         let panel = NSOpenPanel()
@@ -497,63 +512,81 @@ struct SettingsView: View {
                     .controlSize(.small)
                     .help("Reveal the job data folder in Finder")
                 }
+                Text("Jobs, exports, settings and logs are stored here. Restart the app to apply a change.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            Divider()
+            HStack(spacing: 10) {
+                if foldersSaved {
+                    savedLabel("Saved. Restart the app to apply changed folders.")
+                }
                 Spacer()
                 Button("Save folders") {
                     store.setEnginePath(enginePath)
                     UserDefaults.standard.set(dataPath, forKey: "dataPath")
-                    saved = true
+                    foldersSaved = true
                 }
                 .buttonStyle(.borderedProminent)
-                .help("Save both folders; restart the app to apply the engine folder")
-            }
-            if saved {
-                Text("Saved. Restart to apply the engine folder.")
-                    .font(.caption)
-                    .foregroundStyle(.green)
+                .help("Save both folders; restart the app to apply changed folders")
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: About
+    // MARK: - About
 
-    private var aboutCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("About").font(.headline)
-            Text("3DAI turns photos, video, voice, audio and text into 3D-printable models, exports any common 3D format, and renders stereo pairs for spatial viewing.")
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("3DAI turns photos, video, voice, audio and text into 3D-printable models, exports any common 3D format, and renders stereo pairs and Apple spatial media.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Everything runs on this Mac. Cloud engines are optional and only used if you add a key.")
+            Text("Everything runs on this Mac. There is no server or network listener. Cloud engines are optional and only used if you add a key.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Version 1.0.0 · MIT License. Local image-to-3D uses Stable Fast 3D — Powered by Stability AI (Stability AI Community License). 3D previews use Apple SceneKit. See THIRD_PARTY_NOTICES.md for all credits.")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
-            Text("Version 1.0.0 · MIT License. Local image-to-3D uses Stable Fast 3D — Powered by Stability AI (Stability AI Community License). 3D previews use SceneKit and three.js. See THIRD_PARTY_NOTICES.md for all credits.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Link(destination: URL(string: "https://buymeacoffee.com/einnovoeg")!) {
                 Label("Buy Me a Coffee", systemImage: "cup.and.saucer.fill")
-                    .font(.caption)
+                    .font(.callout)
             }
             .help("Support 3DAI development on Buy Me a Coffee")
             .padding(.top, 2)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    // MARK: - Helpers
+
     private func statRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
             Spacer()
-            Text(value).font(.caption.monospacedDigit())
+            Text(value)
+                .font(.callout.monospacedDigit())
+                .multilineTextAlignment(.trailing)
         }
     }
 
+    /// Inline confirmation with a symbol and text, so success is not shown
+    /// only through text color. Errors use the shared Settings banner or the
+    /// field message.
+    private func savedLabel(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(.green)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Fill the fields from the saved config and engine capabilities once the
+    /// screen appears.
     private func load() {
         dataPath = EngineStore.dataDirectory().path
         enginePath = store.enginePathText

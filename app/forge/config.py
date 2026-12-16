@@ -1,7 +1,7 @@
 """Configuration and capability detection.
 
 Secrets live in app/data/config.json (mode 600) or in environment variables.
-The HTTP API never returns secret values.
+The worker protocol never returns secret values.
 """
 from __future__ import annotations
 
@@ -187,7 +187,7 @@ def transcription_status() -> Dict[str, Any]:
         return {
             "ready": False,
             "mode": "none",
-            "message": "Fallback not set: add an LLM API key for the endpoint (or a local server URL), or add a local transcription command.",
+            "message": "Fallback not set: add an LLM API key for the endpoint (or a local OpenAI-compatible URL), or add a local transcription command.",
         }
     return {
         "ready": False,
@@ -241,7 +241,6 @@ def capabilities() -> Dict[str, Any]:
         "blender": blender_path or "",
         "blender_ready": blender_ready,
         "blender_error": blender_error,
-        "cloudflared": bool(find_binary("cloudflared")),
         "heif": heif,
         "platform": sys.platform,
         "cpus": os.cpu_count() or 1,

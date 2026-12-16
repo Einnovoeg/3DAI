@@ -29,7 +29,7 @@ python3 -m venv env
 env/bin/pip install -r requirements.txt
 ```
 
-The native app and the Web Studio share the same engine in `app/`.
+The app is the only front end. It starts the Python engine as a private worker process over stdin/stdout; there is no web UI, server or daemon.
 
 ## How it finds the engine
 
@@ -73,7 +73,7 @@ watertight.
 
 ## Apple spatial export
 
-The **Spatial** card in Library renders the selected model as a stereo pair and
+The **Spatial** section in Library renders the selected model as a stereo pair and
 writes real Apple spatial media using `app/spatial_export.swift` (compiled to
 `app/bin/spatial_export` with `swiftc` on first use; `THREEDAI_SPATIAL_HELPER`
 overrides the binary and `THREEDAI_SWIFTC` the compiler):
@@ -92,7 +92,7 @@ duration and frame rate.
 Controls: toggles for **Spatial video**, **Spatial photo** and **Flat fallback**;
 image width (640–1500 px); separation slider; video duration (0.5–5 s in the
 picker); disparity adjustment slider; **Render Spatial Pack**. Every control has a
-`.help(...)` tooltip. After export, the card shows a verified summary (for example
+`.help(...)` tooltip. After export, the section shows a verified summary (for example
 "MV-HEVC spatial video + stereo HEIC spatial photo + flat stereo pack"), any
 warnings, and **Open video**, **Open photo**, **Open MP4** and **Reveal** buttons.
 Warnings are also stored in the job and listed in `spatial_diagnostics.json` when a
@@ -175,7 +175,7 @@ It needs no API key and is offline after the one-time model download.
    "<engine-folder>/env/bin/python" "<engine-folder>/voice_fallback.py" {input}
    ```
 
-   Press **Save voice settings**. The card turns green and shows
+   Press **Save voice settings**. The status line turns green with a checkmark and shows
    "Fallback ready: local transcription command."
 3. Speak or attach audio. The engine runs the helper and puts its stdout into
    the prompt.
@@ -269,5 +269,5 @@ texture, so the unsealed textured surface is saved separately as
   iPhone or a compatible 3D display were not tested. Baseline is derived from
   model size × separation, FOV is 32° and disparity is +2% by default. The
   fallback side-by-side MP4 needs `ffmpeg`/`ffprobe`.
-- The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
+- 3DAI is macOS only. There is no Windows app, Linux app, web app or server version.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.

@@ -293,8 +293,9 @@ def transcribe_audio(path: str | Path) -> str:
     if not key and not config.is_local_base_url(base):
         raise UserError(
             "Voice transcription needs an API key for this endpoint. Open Settings → Voice & "
-            "transcription and add an LLM API key, point the base URL at a local server "
-            "(for example http://127.0.0.1:11434/v1), or add a local transcription command."
+            "transcription and add an LLM API key, point the base URL at a local "
+            "OpenAI-compatible endpoint (for example http://127.0.0.1:11434/v1), or add "
+            "a local transcription command."
         )
     headers = {}
     if key:

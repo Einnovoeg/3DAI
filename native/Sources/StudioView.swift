@@ -1,6 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Studio: the one screen where a prompt, photo, video, audio clip or 3D file
+/// becomes a new model. Layout follows the task order: reference files, prompt,
+/// engine, output options, then the primary Generate action.
 struct StudioView: View {
     @EnvironmentObject private var store: EngineStore
     @StateObject private var dictation = Dictation()
@@ -22,64 +25,73 @@ struct StudioView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 24) {
                 header
-                dropCard
-                promptCard
-                engineCard
-                optionsCard
+                if let banner = store.banner {
+                    bannerLabel(banner)
+                }
+                referenceSection
+                promptSection
+                Divider()
+                engineSection
+                Divider()
+                optionsSection
                 actionRow
                 if let job = store.jobs.first, job.isRunning {
-                    runningCard(job)
+                    runningSection(job)
                 }
             }
             .padding(28)
-            .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: 920, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
         .background(Theme.canvas)
     }
 
-    // MARK: Header
+    // MARK: - Header
 
+    /// Plain page title and one-line purpose. Tooltips on the sidebar already
+    /// explain the other places, so this screen does not repeat a marketing
+    /// slogan above the task.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Make something printable")
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
-            Text("Drop a photo, a video, an STL — or just describe it. Everything runs on this Mac.")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Studio")
+                .font(.title.weight(.semibold))
+            Text("Turn a prompt, photo, video, audio clip or 3D file into a printable model.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            if let banner = store.banner {
-                Text(banner)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.top, 2)
-            }
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    // MARK: Drop zone
+    /// Error or guidance message from the store. Uses a symbol and text, not
+    /// text color alone.
+    private func bannerLabel(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(message)
+    }
 
-    private var dropCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: isTargeted ? "arrow.down.circle.fill" : "photo.on.rectangle.angled")
-                    .font(.system(size: 26, weight: .light))
-                    .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-                    .frame(width: 34)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Reference")
-                        .font(.headline)
-                    Text("Images, video, audio, STL / OBJ / PLY / GLB / 3MF / OFF / AMF / X3D / USD / FBX / BLEND")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+    // MARK: - Reference files
+
+    /// Drop target and attached-file chips. This is the one bordered surface
+    /// in Studio: the border shows where files can be dropped.
+    private var referenceSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Reference files")
+                    .font(.headline)
                 Spacer()
                 Button("Choose…") { openFiles() }
                     .buttonStyle(.bordered)
                     .help("Attach photos, video, audio or 3D files from this computer")
             }
+            Text("Photos, video, audio, or 3D files: STL, OBJ, PLY, GLB, glTF, 3MF, OFF, AMF, X3D, USD, DAE, FBX, BLEND. Drop them here or choose files.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if !store.attached.isEmpty {
                 FlexibleChips(items: store.attached) { url in
                     Button {
@@ -87,25 +99,32 @@ struct StudioView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: store.kindOf(url) == "image" ? "photo" : "doc")
+                                .foregroundStyle(.secondary)
                             Text(url.lastPathComponent).lineLimit(1)
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                         }
-                        .font(.caption)
-                        .padding(.horizontal, 9)
+                        .font(.callout)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.07), in: Capsule())
+                        .background(Theme.panel, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.stroke))
                     }
                     .buttonStyle(.plain)
                     .help("Remove \(url.lastPathComponent)")
                 }
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isTargeted ? Color.accentColor : Theme.stroke, lineWidth: isTargeted ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    isTargeted ? Color.accentColor : Theme.stroke,
+                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isTargeted ? [] : [5, 4])
+                )
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -131,19 +150,22 @@ struct StudioView: View {
         }
     }
 
-    // MARK: Prompt
+    // MARK: - Prompt
 
-    private var promptCard: some View {
+    /// Prompt text area with the two input helpers: Describe (turn the first
+    /// attached file into text) and Speak (dictate with Apple Speech or the
+    /// engine fallback).
+    private var promptSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Describe it")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Prompt")
                     .font(.headline)
                 Spacer()
                 // Turn an attached photo, video or 3D reference into a typed description.
                 Button {
                     Task { await describeFirstAttachment() }
                 } label: {
-                    Label(describing ? "Reading…" : "Describe", systemImage: "sparkles")
+                    Label(describing ? "Reading…" : "Describe", systemImage: "text.bubble")
                 }
                 .buttonStyle(.bordered)
                 .disabled(store.attached.isEmpty || describing)
@@ -178,16 +200,18 @@ struct StudioView: View {
                         .foregroundStyle(.tertiary)
                         .padding(.top, 8)
                         .padding(.leading, 5)
+                        .allowsHitTesting(false)
                 }
                 TextEditor(text: $store.prompt)
                     .font(.body)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 74)
+                    .frame(minHeight: 86)
                     .help("Type what you want to make, or use Speak to dictate it")
                     .accessibilityIdentifier("studio.prompt")
             }
-            .padding(8)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(6)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.stroke))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if dictation.isRecording {
                     Image(systemName: "waveform")
@@ -200,27 +224,25 @@ struct StudioView: View {
                 }
                 if let message = dictation.message {
                     Text(message)
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("studio.voice-message")
                     Spacer(minLength: 0)
                     Button("Voice settings…") { store.section = .settings }
                         .buttonStyle(.link)
-                        .font(.caption)
+                        .font(.callout)
                         .help("Open Settings → Voice & transcription to set a fallback transcriber")
                         .accessibilityIdentifier("studio.voice-settings")
                 } else {
                     Text(dictation.status.isEmpty ? voiceHint : dictation.status)
-                        .font(.caption)
-                        .foregroundStyle(dictation.status.isEmpty ? .tertiary : .secondary)
+                        .font(.callout)
+                        .foregroundStyle(dictation.status.isEmpty ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("studio.voice-status")
                 }
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     /// One-line description of what the Speak button will do right now.
@@ -243,11 +265,15 @@ struct StudioView: View {
         store.prompt = existing.isEmpty ? text : existing + "\n" + text
     }
 
-    // MARK: Engine
+    // MARK: - Engine
 
-    private var engineCard: some View {
+    /// Nine engine choices in a three-column grid. Each tile keeps its control
+    /// in the same place, shows the selected state with a checkmark, border and
+    /// tint, and explains itself under the grid.
+    private var engineSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Engine").font(.headline)
+            Text("Engine")
+                .font(.headline)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3),
                 spacing: 8
@@ -257,12 +283,10 @@ struct StudioView: View {
                 }
             }
             Text(engineHint)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func engineButton(_ engine: (id: String, title: String, hint: String)) -> some View {
@@ -271,24 +295,45 @@ struct StudioView: View {
         return Button {
             store.mode = engine.id
         } label: {
-            VStack(spacing: 3) {
-                Text(engine.title).font(.callout.weight(.medium))
-                Text(engine.hint).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    // Always reserve the checkmark's width so choosing an
+                    // engine does not shift the title sideways.
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 11)
+                        .opacity(active ? 1 : 0)
+                    Text(engine.title)
+                        .font(.callout.weight(active ? .semibold : .medium))
+                        .foregroundStyle(.primary)
+                }
+                Text(engine.hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(active ? Color.accentColor.opacity(0.22) : Color.white.opacity(0.05),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(active ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                active ? Color.accentColor.opacity(0.14) : Theme.panel,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
-            .opacity(unavailable ? 0.45 : 1)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(active ? Color.accentColor : Theme.stroke, lineWidth: active ? 1.5 : 1)
+            )
+            .opacity(unavailable ? 0.5 : 1)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(unavailable)
-        .help(unavailable ? "Stable Fast 3D weights are not installed. Set the model folder in Settings." : engine.hint)
+        .help(unavailable ? "Stable Fast 3D weights are not installed. Download them in Settings → Local models." : engine.hint)
         .accessibilityIdentifier("studio.engine-\(engine.id)")
+        .accessibilityValue(active ? "Selected" : "Not selected")
     }
 
     private var engineHint: String {
@@ -316,14 +361,26 @@ struct StudioView: View {
         }
     }
 
-    // MARK: Options
+    // MARK: - Output options
 
-    private var optionsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Detail").font(.caption).foregroundStyle(.secondary)
-                    Picker("", selection: $store.quality) {
+    /// Detail, print size and engine-specific sliders, followed by export
+    /// formats and print toggles. Controls sit in two equal columns, so four
+    /// options form two balanced rows and three options never leave a lone
+    /// orphan tile in a third column.
+    private var optionsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Output")
+                .font(.headline)
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 20, alignment: .leading),
+                    GridItem(.flexible(), spacing: 20, alignment: .leading)
+                ],
+                alignment: .leading,
+                spacing: 16
+            ) {
+                optionColumn("Detail") {
+                    Picker("Detail", selection: $store.quality) {
                         Text("Draft").tag("draft")
                         Text("Standard").tag("standard")
                         Text("High").tag("high")
@@ -331,54 +388,55 @@ struct StudioView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 260)
+                    .frame(maxWidth: 260)
                     .help("Choose the mesh detail level; higher detail takes longer")
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Longest side · \(Int(store.maxMM)) mm").font(.caption).foregroundStyle(.secondary)
+                optionColumn("Longest side · \(Int(store.maxMM)) mm") {
                     Slider(value: $store.maxMM, in: 20...300, step: 5)
-                        .frame(width: 240)
+                        .frame(maxWidth: 220)
                         .help("Set the longest side of the generated model in millimetres")
                 }
                 if store.mode == "relief" || store.mode == "lithophane" || store.mode == "auto" {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Height from").font(.caption).foregroundStyle(.secondary)
-                        Picker("", selection: $store.heightSource) {
+                    optionColumn("Height from") {
+                        Picker("Height from", selection: $store.heightSource) {
                             Text("Brightness").tag("tone")
                             Text("AI depth").tag("depth")
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 180)
+                        .frame(maxWidth: 180)
                         .disabled(!store.depthReady && store.heightSource == "depth")
                         .help(store.depthReady ? "Build height from image brightness or AI-estimated depth" : "AI depth needs the Depth Anything V2 model. Download it in Settings → Local models.")
                     }
                 }
                 if store.mode == "ai3d" || store.mode == "auto" {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Subject fill · \(Int(store.foregroundRatio * 100))%").font(.caption).foregroundStyle(.secondary)
+                    optionColumn("Subject fill · \(Int(store.foregroundRatio * 100))%") {
                         Slider(value: $store.foregroundRatio, in: 0.5...0.95, step: 0.05)
-                            .frame(width: 160)
+                            .frame(maxWidth: 220)
                             .help("How much of the generated frame the photo subject fills before Stable Fast 3D runs")
                     }
                 }
-                Spacer()
             }
-            HStack(alignment: .top, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Formats").font(.caption).foregroundStyle(.secondary)
-                    FlexibleChips(items: formatIDs, spacing: 6) { id in
-                        FormatChip(id: id, selected: store.chosenFormats.contains(id)) {
-                            if store.chosenFormats.contains(id) {
-                                if store.chosenFormats.count > 1 { store.chosenFormats.remove(id) }
-                            } else {
-                                store.chosenFormats.insert(id)
-                            }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Write these formats")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                FlexibleChips(items: formatIDs, spacing: 6) { id in
+                    FormatChip(id: id, selected: store.chosenFormats.contains(id)) {
+                        if store.chosenFormats.contains(id) {
+                            if store.chosenFormats.count > 1 { store.chosenFormats.remove(id) }
+                        } else {
+                            store.chosenFormats.insert(id)
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Print").font(.caption).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Print options")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                FlowLayout(spacing: 18) {
                     Toggle("Solidify watertight", isOn: $store.watertight)
                         .toggleStyle(.checkbox)
                         .help("Try to close holes so the mesh is watertight for printing")
@@ -389,11 +447,20 @@ struct StudioView: View {
                     .toggleStyle(.checkbox)
                     .help("Smooth the surface lightly; turn off to keep every detail")
                 }
-                Spacer()
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// One labeled control in the adaptive options grid.
+    private func optionColumn<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var formatIDs: [String] {
@@ -403,10 +470,12 @@ struct StudioView: View {
         return store.formats.compactMap { $0["id"] as? String }
     }
 
-    // MARK: Actions
+    // MARK: - Actions
 
+    /// Primary action row: one prominent Generate button, a quiet Clear link
+    /// and a plain privacy note.
     private var actionRow: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Button {
                 Task { await store.generate() }
             } label: {
@@ -414,13 +483,11 @@ struct StudioView: View {
                     if store.busy {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "bolt.fill")
+                        Image(systemName: "cube")
                     }
                     Text(store.busy ? "Working…" : "Generate")
-                        .font(.system(size: 14, weight: .semibold))
                 }
-                .frame(minWidth: 140)
-                .padding(.vertical, 4)
+                .frame(minWidth: 120)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -432,40 +499,50 @@ struct StudioView: View {
                 store.attached.removeAll()
                 store.prompt = ""
             }
-            .buttonStyle(.link)
+            .buttonStyle(.borderless)
             .help("Remove the prompt and all attached files")
 
-            Spacer()
+            Spacer(minLength: 8)
             Text("Everything stays on this Mac unless you add a cloud key.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func runningCard(_ job: Job) -> some View {
+    /// Inline progress for the running job, with a stage line and any error.
+    private func runningSection(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(job.title).font(.headline).lineLimit(1)
                 Spacer()
-                Text("\(job.progress)%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(job.progress)%").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
             ProgressView(value: Double(job.progress), total: 100)
                 .help("Job progress: \(job.progress)%")
             Text(job.stage.isEmpty ? "Working…" : job.stage)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .help("Current step in the generation pipeline")
             if let message = job.error {
-                Text(message).font(.caption).foregroundStyle(.red)
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
             }
         }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(14)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
+        .accessibilityIdentifier("studio.running")
     }
 }
 
-// MARK: - Small components
+// MARK: - Small shared components
 
+/// Wraps chips/buttons onto as many lines as they need. Used for attached-file
+/// chips, format chips and the Library's Open buttons so nothing clips when the
+/// window is narrow.
 struct FlexibleChips<Item: Hashable, Content: View>: View {
     let items: [Item]
     var spacing: CGFloat = 6
@@ -480,6 +557,8 @@ struct FlexibleChips<Item: Hashable, Content: View>: View {
     }
 }
 
+/// Minimal left-to-right wrapping layout. Reports the full proposed width and
+/// the real wrapped height so parent stacks space it correctly.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
@@ -515,6 +594,9 @@ struct FlowLayout: Layout {
     }
 }
 
+/// One selectable export format. Selected state is shown with a checkmark,
+/// accent text, a tinted fill and a border; the checkmark's slot is always
+/// reserved so selecting a chip never changes its width or reflows the row.
 struct FormatChip: View {
     let id: String
     let selected: Bool
@@ -522,15 +604,23 @@ struct FormatChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(id.uppercased())
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(selected ? Color.accentColor.opacity(0.28) : Color.white.opacity(0.06), in: Capsule())
-                .overlay(Capsule().stroke(selected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1))
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.bold))
+                    .frame(width: 9)
+                    .opacity(selected ? 1 : 0)
+                Text(id.uppercased())
+                    .font(.caption.weight(.medium))
+            }
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(selected ? Color.accentColor.opacity(0.14) : Theme.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.7) : Theme.stroke))
         }
         .buttonStyle(.plain)
-        .help("Toggle \(id.uppercased()) export format")
+        .help("\(selected ? "Remove" : "Add") \(id.uppercased()) export format")
         .accessibilityIdentifier("format.\(id)")
+        .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 }
