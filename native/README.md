@@ -102,10 +102,24 @@ formats fails with a clear error if nothing verified was produced.
 Requirements and limits: spatial video needs macOS 15+ and Apple Silicon with
 HEVC hardware decode; spatial photo needs macOS 14+; both need Xcode
 command-line tools on first use. Verified by AVFoundation/ImageIO readback on
-macOS 27.3 arm64; older macOS versions, Intel Macs and visual playback in
-QuickTime/Photos/headsets were not tested here. These are renders of the 3D
-model, not camera captures (baseline = mesh max extent × separation, FOV 32°,
-disparity default +2%). Accessibility identifiers: `library.spatial-video`,
+macOS 27.3 arm64; older macOS versions and Intel Macs were not tested.
+
+Player check (macOS 27.3, Apple Silicon): QuickTime Player 10.5 opens
+`spatial_video.mov` (900×900, 2.0 s), plays 0 → 2.0 s, and enables
+**View → Spatial Video → Display as Spatial Video / Both Eyes Side by Side /
+Left Eye / Right Eye** only for the spatial MOV (disabled for a normal H.264
+MP4 and the flat side-by-side MP4). Switching **Display as Spatial Video**
+shows both eyes side by side; **Both Eyes Side by Side**, **Left Eye** and
+**Right Eye** become enabled, and selecting **Right Eye** shows a single-eye
+900×900 view. On a 2D Mac display QuickTime shows both eyes side by side in this mode,
+not head-tracked stereo. Preview 11.0 opens `spatial_photo.heic` as two eye
+pages (1 and 2) with its spatial preview hidden (`mvdAvailable=0` in its log).
+Photos 12.0, tested in an isolated temporary library, imports the HEIC, logs it
+as `subtype: spatial media` with depth data, and displays the photo; no
+interactive spatial view is available on this 2D Mac (Explore is disabled).
+Head-tracked playback on Vision Pro/iPhone or a compatible spatial display was
+not tested. These are renders of the 3D model, not camera captures (baseline =
+mesh max extent × separation, FOV 32°, disparity default +2%). Accessibility identifiers: `library.spatial-video`,
 `library.spatial-photo`, `library.spatial-flat`, `library.spatial-width`,
 `library.spatial-separation`, `library.spatial-duration`,
 `library.spatial-disparity`, `library.make-spatial`, `library.spatial-summary`,
@@ -246,9 +260,14 @@ texture, so the unsealed textured surface is saved separately as
   `spatial_video.mov`, and the two HEVC images, `ster` stereo group and disparity
   metadata of `spatial_photo.heic`. Spatial video needs macOS 15+; spatial photo
   needs macOS 14+; both need `swiftc` on first use and were verified on macOS 27.3
-  arm64. Intel Macs, older macOS versions and visual playback on QuickTime/Photos
-  or a headset were not tested. Baseline is derived from model size × separation,
-  FOV is 32° and disparity is +2% by default. The fallback side-by-side MP4 needs
-  `ffmpeg`/`ffprobe`.
+  arm64. Player checks on this 2D Mac: QuickTime Player 10.5 opens and plays the
+  spatial MOV and enables Display as Spatial Video / Both Eyes Side by Side /
+  Left Eye / Right Eye; Preview 11.0 opens the HEIC as two eye pages with spatial
+  preview hidden (`mvdAvailable=0`); Photos 12.0 recognizes and displays it as
+  `subtype: spatial media` with depth data but offers no interactive spatial view
+  here. Intel Macs, older macOS versions and head-tracked playback on Vision Pro,
+  iPhone or a compatible 3D display were not tested. Baseline is derived from
+  model size × separation, FOV is 32° and disparity is +2% by default. The
+  fallback side-by-side MP4 needs `ffmpeg`/`ffprobe`.
 - The phone/headset PWA and VR Studio live in the Web Studio, not in this SwiftUI app.
 - See the main [README](../README.md#what-does-not-work-yet--needs-work) for the full list and how to help fix issues.
