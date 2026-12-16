@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var sf3dDir: String = ""
     @State private var clipFile: String = ""
     @State private var depthDir: String = ""
+    @State private var u2netPath: String = ""
     @State private var blenderPath: String = ""
     @State private var saved = false
     @State private var llmBase: String = ""
@@ -103,26 +104,42 @@ struct SettingsView: View {
     private var modelsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Local models").font(.headline)
+            Text("Models are not bundled and stay on this Mac. Use Download for missing files, or run app/env/bin/python app/model_setup.py download --all in Terminal. Stable Fast 3D is about 4 GB; Depth Anything is about 95 MB.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             modelRow(
                 title: "Stable Fast 3D",
                 detail: "Photo → textured mesh",
-                ready: store.ai3dReady,
+                ready: (store.modelComponent("sf3d")["ready"] as? Bool) ?? store.ai3dReady,
                 value: $sf3dDir,
-                pickFile: false
+                pickFile: false,
+                component: "sf3d"
             )
             modelRow(
                 title: "CLIP ViT-B-32",
                 detail: "Material prediction for SF3D",
-                ready: !clipFile.isEmpty,
+                ready: (store.modelComponent("clip")["ready"] as? Bool) ?? !clipFile.isEmpty,
                 value: $clipFile,
-                pickFile: true
+                pickFile: true,
+                component: "clip"
             )
             modelRow(
                 title: "Depth Anything V2 Small",
                 detail: "AI depth for reliefs",
-                ready: store.depthReady,
+                ready: (store.modelComponent("depth")["ready"] as? Bool) ?? store.depthReady,
                 value: $depthDir,
-                pickFile: false
+                pickFile: false,
+                component: "depth"
+            )
+            modelRow(
+                title: "Background removal (u2net)",
+                detail: "Cutout before Stable Fast 3D",
+                ready: (store.modelComponent("u2net")["ready"] as? Bool) ?? false,
+                value: $u2netPath,
+                pickFile: false,
+                component: "u2net",
+                editable: false
             )
             HStack {
                 Spacer()
@@ -144,24 +161,92 @@ struct SettingsView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func modelRow(title: String, detail: String, ready: Bool, value: Binding<String>, pickFile: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func modelRow(
+        title: String,
+        detail: String,
+        ready: Bool,
+        value: Binding<String>,
+        pickFile: Bool,
+        component: String,
+        editable: Bool = true
+    ) -> some View {
+        let known = !store.modelComponent(component).isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: ready ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(ready ? .green : .orange)
+                Image(systemName: !known ? "clock" : (ready ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"))
+                    .foregroundStyle(!known ? Color.secondary : (ready ? Color.green : Color.orange))
                     .font(.caption)
                 Text(title).font(.callout.weight(.medium))
                 Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(!known ? "Checking…" : (ready ? "Ready" : "Missing"))
+                    .font(.caption2)
+                    .foregroundStyle(!known ? Color.secondary : (ready ? Color.green : Color.orange))
+                    .accessibilityIdentifier("settings.model-status-\(component)")
                 Spacer()
-                Button(pickFile ? "File…" : "Folder…") { choose(value: value, file: pickFile) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help(pickFile ? "Choose the CLIP weights file" : "Choose the \(title) model folder")
+                if editable {
+                    Button(pickFile ? "File…" : "Folder…") { choose(value: value, file: pickFile) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help(pickFile ? "Choose the CLIP weights file" : "Choose the \(title) model folder")
+                }
+                modelDownloadControl(component)
             }
-            TextField("Path", text: value)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11, design: .monospaced))
-                .help("Absolute path to the \(title) \(pickFile ? "file" : "folder")")
+            if editable {
+                TextField("Path", text: value)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .help("Absolute path to the \(title) \(pickFile ? "file" : "folder")")
+            } else {
+                Text(value.wrappedValue)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("Absolute path to the \(title) file")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func modelDownloadControl(_ component: String) -> some View {
+        let info = store.modelComponent(component)
+        let ready = (info["ready"] as? Bool) ?? false
+        let task = store.modelDownload(component)
+        let running = (task["status"] as? String) == "running"
+        let failed = (task["status"] as? String) == "error"
+        let progress = (task["progress"] as? Int) ?? 0
+        let stage = (task["stage"] as? String) ?? ""
+        let error = (task["error"] as? String) ?? ""
+        if !info.isEmpty && (!ready || running || failed) {
+            VStack(alignment: .trailing, spacing: 3) {
+                Button(running ? "Downloading… \(progress)%" : (failed ? "Retry" : "Download")) {
+                    Task { await store.downloadModel(component) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(running || store.modelDownloadRunning)
+                .help(failed ? "Download the model again" : "Download \(component) model files into the folder above")
+                .accessibilityIdentifier("settings.download-\(component)")
+                if running {
+                    ProgressView(value: Double(progress), total: 100)
+                        .frame(width: 96)
+                        .help(stage.isEmpty ? "Downloading model files" : stage)
+                    if !stage.isEmpty {
+                        Text(stage)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: 150, alignment: .trailing)
+                    }
+                }
+                if failed && !error.isEmpty {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(3)
+                        .frame(maxWidth: 190, alignment: .trailing)
+                        .accessibilityIdentifier("settings.model-error-\(component)")
+                }
+            }
         }
     }
 
@@ -475,6 +560,9 @@ struct SettingsView: View {
         sf3dDir = store.config["sf3d_dir"] as? String ?? ""
         clipFile = store.config["sf3d_clip_file"] as? String ?? ""
         depthDir = store.config["depth_dir"] as? String ?? ""
+        if u2netPath.isEmpty {
+            u2netPath = (store.modelComponent("u2net")["dir"] as? String) ?? "~/.u2net"
+        }
         llmBase = store.config["llm_base_url"] as? String ?? ""
         llmModel = store.config["llm_model"] as? String ?? ""
         commandTemplate = store.config["command_template"] as? String ?? ""

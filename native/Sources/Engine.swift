@@ -12,7 +12,7 @@ struct Output: Identifiable, Hashable {
 
     var id: String { path.isEmpty ? "\(type)|\(name)" : path }
     var url: URL { URL(fileURLWithPath: path) }
-    var is3D: Bool { kind == "model3d" || kind == "data" || ["stl", "obj", "glb", "gltf", "3mf", "ply", "usdz", "usda", "dae", "fbx", "blend"].contains(type) }
+    var is3D: Bool { kind == "model3d" || kind == "data" || ["stl", "stl_ascii", "obj", "glb", "gltf", "3mf", "amf", "off", "x3d", "ply", "usdz", "usda", "usdc", "dae", "fbx", "blend"].contains(type) }
 }
 
 struct InputFile: Identifiable, Hashable {
@@ -42,6 +42,7 @@ struct Job: Identifiable, Equatable {
     var spatial: [String: Any]
     var options: [String: Any]
     var generator: [String: Any]
+    var media: [String: Any]
     var logs: [String]
     var createdAt: String
 
@@ -49,6 +50,9 @@ struct Job: Identifiable, Equatable {
     var isDone: Bool { status == "done" }
     var spatialStatus: String { (spatial["status"] as? String) ?? "idle" }
     var spatialFiles: [String] { (spatial["file_paths"] as? [String]) ?? [] }
+    var mediaFrames: [[String: Any]] { (media["frames"] as? [[String: Any]]) ?? [] }
+    var contactSheetPath: String? { (media["contact_sheet"] as? [String: Any])?["path"] as? String }
+    var hasMedia: Bool { !mediaFrames.isEmpty || contactSheetPath != nil }
 
     var extentText: String {
         guard let bounds = report["bounds_mm"] as? [Double], bounds.count == 3 else { return "—" }
@@ -75,6 +79,7 @@ struct Job: Identifiable, Equatable {
             && lhs.stage == rhs.stage
             && lhs.outputs.count == rhs.outputs.count
             && lhs.spatialStatus == rhs.spatialStatus
+            && lhs.mediaFrames.count == rhs.mediaFrames.count
             && lhs.title == rhs.title
     }
 }

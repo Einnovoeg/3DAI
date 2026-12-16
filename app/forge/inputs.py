@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import config, llm
 from .errors import UserError
-from .util import find_binary, run_process
+from .util import find_binary, human_size, run_process
 
 # Pillow cannot open HEIC/HEIF (iPhone photos) or AVIF on its own. Register the
 # optional plugins so every entry point that decodes an uploaded image works.
@@ -386,11 +386,68 @@ def local_image_description(path: str | Path) -> str:
 def local_mesh_description(report: Dict[str, Any], name: str = "mesh") -> str:
     bounds = report.get("bounds_mm") or []
     dims = " × ".join(str(value) for value in bounds)
+    shape = ""
+    try:
+        values = sorted(float(value) for value in bounds)
+        if len(values) == 3 and values[0] > 0:
+            if values[2] / values[0] <= 1.18:
+                shape = "Its overall form is compact and box-like. "
+            elif values[0] / values[2] <= 0.25:
+                shape = "Its overall form is flat and plaque-like. "
+            elif values[1] / values[2] >= 3.0:
+                shape = "Its overall form is tall and slender. "
+    except Exception:
+        shape = ""
+    volume = report.get("volume_cm3")
+    volume_text = f" Volume {volume} cm³." if volume is not None else ""
     return (
         f"A 3D model named “{name}” measuring {dims} mm, with "
         f"{report.get('triangles', 0):,} triangles and "
         f"{report.get('components', 1)} connected body/bodies. "
-        f"It is {'watertight' if report.get('watertight') else 'not watertight'}."
+        f"{shape}It is {'watertight' if report.get('watertight') else 'not watertight'}."
+        f"{volume_text}"
+    )
+
+
+def _local_file_description(path: Path) -> str:
+    """Describe any other file: text excerpt for readable files, metadata otherwise."""
+    size = path.stat().st_size if path.exists() else 0
+    text_suffixes = {
+        ".txt",
+        ".md",
+        ".csv",
+        ".tsv",
+        ".json",
+        ".xml",
+        ".yaml",
+        ".yml",
+        ".srt",
+        ".vtt",
+        ".log",
+        ".ini",
+        ".toml",
+        ".html",
+        ".htm",
+        ".py",
+        ".js",
+        ".css",
+    }
+    if path.suffix.lower() in text_suffixes and size > 0:
+        try:
+            raw = path.read_bytes()[:6000]
+            if b"\x00" not in raw:
+                text = raw.decode("utf-8", errors="replace")
+                preview = " ".join(text.split())[:400]
+                if preview:
+                    return (
+                        f"Text file “{path.name}” ({human_size(size)}). "
+                        f"Opening text: {preview}"
+                    )
+        except Exception:
+            pass
+    return (
+        f"File “{path.name}” ({human_size(size)}). "
+        "Use it as a reference attachment, or attach a supported photo, video, audio clip or 3D file to describe or build from it."
     )
 
 
@@ -411,6 +468,8 @@ def describe_file(path: str | Path, kind: str, mesh_report_data: Optional[Dict[s
             "description": local_mesh_description(mesh_report_data, path.stem),
             "source": "local",
         }
+    if kind in {"", "file"}:
+        return {"description": _local_file_description(path), "source": "local"}
     frame_path = path
     extra = ""
     if kind == "video":

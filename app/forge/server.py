@@ -20,7 +20,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import APP_NAME, PACKAGE_VERSION, __version__, config, inputs, pipeline
+from . import APP_NAME, PACKAGE_VERSION, __version__, config, inputs, model_setup, pipeline
 from .errors import ForgeError, UserError
 from .exporters import MIME as FORMAT_MIME, formats_catalog
 from .headset import tunnel
@@ -55,6 +55,7 @@ ALLOWED_MODES = {
 
 ensure_dirs()
 manager = JobManager()
+MODEL_TASKS = model_setup.DownloadTasks()
 app = FastAPI(title=APP_NAME, version=PACKAGE_VERSION)
 app.state.port = int(os.environ.get("FORGE_PORT", "7860"))
 
@@ -177,6 +178,7 @@ def public_state() -> Dict[str, Any]:
         "config": config.public_config(),
         "capabilities": config.capabilities(),
         "formats": formats_catalog(),
+        "model_setup": MODEL_TASKS.state(),
         "defaults": DEFAULT_OPTIONS,
         "data_dir": str(JOBS_DIR.parent),
         "max_upload_mb": MAX_UPLOAD // (1024 * 1024),
@@ -193,6 +195,28 @@ def state() -> Dict[str, Any]:
     payload = public_state()
     payload["jobs"] = manager.list(limit=24)
     return payload
+
+
+@app.get("/api/models")
+def model_status() -> Dict[str, Any]:
+    return MODEL_TASKS.state()
+
+
+@app.post("/api/models/download")
+async def model_download(request: Request) -> Dict[str, Any]:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Download request must be JSON.")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Download request must be an object.")
+    component = str(body.get("component") or "").strip().lower()
+    try:
+        return await asyncio.to_thread(
+            MODEL_TASKS.start, component, bool(body.get("force"))
+        )
+    except model_setup.DownloadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/api/jobs")

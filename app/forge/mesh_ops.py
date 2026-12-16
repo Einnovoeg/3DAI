@@ -65,6 +65,8 @@ try:
         bpy.ops.export_scene.fbx(filepath=dst, use_selection=False)
     elif dext == ".dae":
         bpy.ops.wm.collada_export(filepath=dst)
+    elif dext == ".usdc":
+        bpy.ops.wm.usd_export(filepath=dst, export_materials=True)
     elif dext in (".glb", ".gltf"):
         bpy.ops.export_scene.gltf(
             filepath=dst,
@@ -107,7 +109,7 @@ def blender_convert(src: Path, dst: Path, timeout: int = 240) -> Path:
     if not blender:
         raise MeshError(
             "Blender was not found. Install Blender (or set FORGE_BLENDER) to use FBX, "
-            "BLEND and USD files."
+            "BLEND, DAE and USDC files."
         )
     ready, reason = probe_blender(blender)
     if not ready:
@@ -143,6 +145,144 @@ def blender_convert(src: Path, dst: Path, timeout: int = 240) -> Path:
     return dst
 
 
+def _xml_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].split(":")[-1]
+
+
+def _load_amf(path: Path) -> trimesh.Trimesh:
+    """Parse AMF vertices/triangles (our own writer and common ASTM AMF files)."""
+    from xml.etree import ElementTree as ET
+
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as exc:
+        raise MeshError(f"Could not read {path.name}: {exc}") from exc
+    unit = str(root.attrib.get("unit") or "millimeter").lower()
+    scale = {
+        "micron": 0.001,
+        "millimeter": 1.0,
+        "centimeter": 10.0,
+        "inch": 25.4,
+        "feet": 304.8,
+        "foot": 304.8,
+        "meter": 1000.0,
+    }.get(unit, 1.0)
+    coordinates: list[tuple[float, float, float]] = []
+    triangles: list[tuple[int, int, int]] = []
+    vertex_elements = [
+        element for element in root.iter() if _xml_local(str(element.tag)) == "vertex"
+    ]
+    for vertex in vertex_elements:
+        coord = next(
+            (child for child in vertex if _xml_local(str(child.tag)) == "coordinates"),
+            None,
+        )
+        if coord is None:
+            continue
+        values = {}
+        for child in coord:
+            values[_xml_local(str(child.tag)).lower()] = (child.text or "0").strip()
+        try:
+            coordinates.append(
+                (
+                    float(values.get("x", 0.0)) * scale,
+                    float(values.get("y", 0.0)) * scale,
+                    float(values.get("z", 0.0)) * scale,
+                )
+            )
+        except ValueError as exc:
+            raise MeshError(f"Invalid AMF coordinate in {path.name}.") from exc
+    for triangle in root.iter():
+        if _xml_local(str(triangle.tag)) != "triangle":
+            continue
+        values = {
+            _xml_local(str(child.tag)).lower(): (child.text or "").strip()
+            for child in triangle
+        }
+        try:
+            v1, v2, v3 = int(values["v1"]), int(values["v2"]), int(values["v3"])
+        except Exception as exc:
+            raise MeshError(f"Invalid AMF triangle in {path.name}.") from exc
+        if min(v1, v2, v3) >= 0 and max(v1, v2, v3) < len(coordinates):
+            triangles.append((v1, v2, v3))
+    if not coordinates or not triangles:
+        raise MeshError("The AMF file contains no usable triangles.")
+    return trimesh.Trimesh(
+        vertices=np.asarray(coordinates, dtype=np.float64),
+        faces=np.asarray(triangles, dtype=np.int64),
+        process=True,
+        validate=True,
+    )
+
+
+def _load_x3d(path: Path) -> trimesh.Trimesh:
+    """Parse common X3D IndexedFaceSet meshes (Y-up metres) into print space."""
+    from xml.etree import ElementTree as ET
+
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as exc:
+        raise MeshError(f"Could not read {path.name}: {exc}") from exc
+    vertices: list[list[float]] = []
+    faces: list[tuple[int, int, int]] = []
+    for element in root.iter():
+        if _xml_local(str(element.tag)) != "IndexedFaceSet":
+            continue
+        index_text = element.attrib.get("coordIndex", "")
+        if not index_text:
+            continue
+        point_text = ""
+        for child in element:
+            if _xml_local(str(child.tag)) == "Coordinate":
+                point_text = child.attrib.get("point", "")
+                break
+        if not point_text:
+            continue
+        try:
+            flat = [float(value) for value in point_text.replace(",", " ").split()]
+            local_vertices = [flat[i : i + 3] for i in range(0, len(flat) - 2, 3)]
+            if min(len(v) for v in local_vertices) < 3:
+                continue
+        except Exception:
+            continue
+        local_faces: list[tuple[int, int, int]] = []
+        polygon: list[int] = []
+        for token in index_text.replace(",", " ").split():
+            try:
+                index = int(token)
+            except ValueError:
+                continue
+            if index < 0:
+                if len(polygon) >= 3:
+                    for i in range(1, len(polygon) - 1):
+                        local_faces.append((polygon[0], polygon[i], polygon[i + 1]))
+                polygon = []
+            elif index < len(local_vertices):
+                polygon.append(index)
+        if len(polygon) >= 3:
+            for i in range(1, len(polygon) - 1):
+                local_faces.append((polygon[0], polygon[i], polygon[i + 1]))
+        if not local_faces:
+            continue
+        offset = len(vertices)
+        vertices.extend(local_vertices)
+        faces.extend((a + offset, b + offset, c + offset) for a, b, c in local_faces)
+    if not vertices or not faces:
+        raise MeshError(
+            "The X3D file contains no IndexedFaceSet with a Coordinate. "
+            "Convert it to GLB or STL with a 3D tool first."
+        )
+    points = np.asarray(vertices, dtype=np.float64)
+    normals = np.zeros_like(points)
+    converted, _ = print_from_interchange(points, normals)
+    return trimesh.Trimesh(
+        vertices=converted,
+        faces=np.asarray(faces, dtype=np.int64),
+        process=True,
+        validate=True,
+    )
+
+
 def load_mesh(path: str | Path, workdir: Optional[Path] = None) -> trimesh.Trimesh:
     """Load nearly any common mesh format, using Blender when needed."""
     path = Path(path)
@@ -152,34 +292,63 @@ def load_mesh(path: str | Path, workdir: Optional[Path] = None) -> trimesh.Trime
     source = path
     temp_dir = None
     try:
-        if ext in BLENDER_SUPPORTED_INPUT:
-            if not find_blender():
-                raise MeshError(
-                    f"{ext.upper()} import needs Blender. Install Blender or convert the "
-                    "file to GLB/STL/OBJ first."
+        if ext == ".amf":
+            mesh = _load_amf(path)
+        elif ext == ".x3d":
+            mesh = _load_x3d(path)
+        else:
+            if ext in BLENDER_SUPPORTED_INPUT:
+                if not find_blender():
+                    raise MeshError(
+                        f"{ext.upper()} import needs Blender. Install Blender or convert the "
+                        "file to GLB/STL/OBJ first."
+                    )
+                temp_dir = tempfile.TemporaryDirectory(prefix="forge-import-")
+                converted = Path(temp_dir.name) / (path.stem + ".glb")
+                blender_convert(path, converted)
+                source = converted
+            try:
+                loaded = trimesh.load(str(source), force="scene")
+            except Exception as exc:
+                raise MeshError(f"Could not read {path.name}: {exc}") from exc
+            mesh = _as_mesh(loaded)
+            if ext in INTERCHANGE_EXTENSIONS:
+                source_vertices = np.asarray(mesh.vertices, dtype=np.float64)
+                source_normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
+                converted_vertices, _ = print_from_interchange(source_vertices, source_normals)
+                visual_kwargs = {}
+                source_visual = getattr(mesh, "visual", None)
+                try:
+                    if (
+                        source_visual is not None
+                        and getattr(source_visual, "uv", None) is not None
+                        and len(source_visual.uv) == len(mesh.vertices)
+                    ):
+                        visual_kwargs["visual"] = source_visual
+                except Exception:
+                    visual_kwargs = {}
+                mesh = trimesh.Trimesh(
+                    vertices=converted_vertices,
+                    faces=np.asarray(mesh.faces, dtype=np.int64),
+                    process=False,
+                    **visual_kwargs,
                 )
-            temp_dir = tempfile.TemporaryDirectory(prefix="forge-import-")
-            converted = Path(temp_dir.name) / (path.stem + ".glb")
-            blender_convert(path, converted)
-            source = converted
-        try:
-            loaded = trimesh.load(str(source), force="scene")
-        except Exception as exc:
-            raise MeshError(f"Could not read {path.name}: {exc}") from exc
-        mesh = _as_mesh(loaded)
-        if ext in INTERCHANGE_EXTENSIONS:
-            source_vertices = np.asarray(mesh.vertices, dtype=np.float64)
-            source_normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
-            converted, _ = print_from_interchange(source_vertices, source_normals)
-            mesh = trimesh.Trimesh(
-                vertices=converted,
-                faces=np.asarray(mesh.faces, dtype=np.int64),
-                process=False,
-            )
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()
 
+    source_visual = getattr(mesh, "visual", None)
+    original_vertex_count = len(mesh.vertices)
+    visual_for_clean = None
+    try:
+        if (
+            source_visual is not None
+            and getattr(source_visual, "uv", None) is not None
+            and len(source_visual.uv) == original_vertex_count
+        ):
+            visual_for_clean = source_visual
+    except Exception:
+        visual_for_clean = None
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     if len(vertices) == 0 or len(faces) == 0:
@@ -191,7 +360,26 @@ def load_mesh(path: str | Path, workdir: Optional[Path] = None) -> trimesh.Trime
         faces = remap[faces]
         faces = faces[(faces >= 0).all(axis=1)]
         vertices = vertices[good_vertices]
-    clean = trimesh.Trimesh(vertices=vertices, faces=faces, process=True, validate=True)
+    if visual_for_clean is not None and bool(good_vertices.all()):
+        try:
+            clean = trimesh.Trimesh(
+                vertices=vertices,
+                faces=faces,
+                visual=visual_for_clean,
+                process=True,
+                validate=True,
+            )
+            visual = getattr(clean, "visual", None)
+            if (
+                visual is None
+                or getattr(visual, "uv", None) is None
+                or len(visual.uv) != len(clean.vertices)
+            ):
+                clean = trimesh.Trimesh(vertices=vertices, faces=faces, process=True, validate=True)
+        except Exception:
+            clean = trimesh.Trimesh(vertices=vertices, faces=faces, process=True, validate=True)
+    else:
+        clean = trimesh.Trimesh(vertices=vertices, faces=faces, process=True, validate=True)
     if len(clean.faces) == 0:
         raise MeshError("The mesh has no usable triangles.")
     return clean
@@ -385,6 +573,39 @@ def smooth_mesh(mesh: trimesh.Trimesh, iterations: int = 4) -> trimesh.Trimesh:
     return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
 
+def _place_on_plate(
+    mesh: trimesh.Trimesh, center_xy: bool = True, sit_on_plate: bool = True
+) -> trimesh.Trimesh:
+    if center_xy or sit_on_plate:
+        low, high = mesh.bounds
+        offset = np.array(
+            [
+                -(low[0] + high[0]) / 2.0 if center_xy else 0.0,
+                -(low[1] + high[1]) / 2.0 if center_xy else 0.0,
+                -low[2] if sit_on_plate else 0.0,
+            ]
+        )
+        mesh.apply_translation(offset)
+    return mesh
+
+
+def transform_with_factor(
+    mesh: trimesh.Trimesh,
+    factor: float,
+    center_xy: bool = True,
+    sit_on_plate: bool = True,
+) -> trimesh.Trimesh:
+    """Scale a copy by an exact factor and put it on the build plate.
+
+    Used to keep a textured source mesh aligned with the sealed print mesh.
+    """
+    result = mesh.copy()
+    if factor and abs(float(factor) - 1.0) > 1e-12:
+        result.apply_scale(float(factor))
+    _place_on_plate(result, center_xy=center_xy, sit_on_plate=sit_on_plate)
+    return result
+
+
 def transform_for_print(
     mesh: trimesh.Trimesh,
     max_mm: Optional[float] = None,
@@ -396,16 +617,7 @@ def transform_for_print(
     if max_mm and float(max_mm) > 0 and max(result.extents) > 0:
         factor = float(max_mm) / float(max(result.extents))
         result.apply_scale(factor)
-    if center_xy or sit_on_plate:
-        low, high = result.bounds
-        offset = np.array(
-            [
-                -(low[0] + high[0]) / 2.0 if center_xy else 0.0,
-                -(low[1] + high[1]) / 2.0 if center_xy else 0.0,
-                -low[2] if sit_on_plate else 0.0,
-            ]
-        )
-        result.apply_translation(offset)
+    _place_on_plate(result, center_xy=center_xy, sit_on_plate=sit_on_plate)
     if result.volume < 0:
         result.invert()
     return result, factor

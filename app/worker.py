@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from forge import config, inputs, pipeline  # noqa: E402
+from forge import config, inputs, model_setup, pipeline  # noqa: E402
 from forge.errors import ForgeError, UserError  # noqa: E402
 from forge.exporters import formats_catalog  # noqa: E402
 from forge.jobs import JobManager  # noqa: E402
@@ -63,6 +63,7 @@ ALLOWED_MODES = {
 
 manager = JobManager()
 pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="3dai-worker")
+MODEL_TASKS = model_setup.DownloadTasks()
 
 
 def send(payload: dict) -> None:
@@ -102,6 +103,10 @@ def _with_paths(job: dict) -> dict:
     return job
 
 
+def _model_state() -> dict:
+    return MODEL_TASKS.state()
+
+
 def _state() -> dict:
     jobs = [manager.public(job, include_logs=False) for job in manager.list(limit=200)]
     return {
@@ -109,12 +114,23 @@ def _state() -> dict:
         "capabilities": config.capabilities(),
         "formats": formats_catalog(),
         "defaults": DEFAULT_OPTIONS,
+        "model_setup": _model_state(),
         "jobs": [_with_paths(job) for job in jobs],
         "data_dir": str(DATA_DIR),
         "jobs_dir": str(JOBS_DIR),
         "app": "3DAI",
         "time": now_iso(),
     }
+
+
+def _download_model(request: dict) -> dict:
+    """Start one background model download and report its progress in state."""
+    component = str(request.get("component") or "").strip().lower()
+    try:
+        summary = MODEL_TASKS.start(component, force=bool(request.get("force")))
+    except model_setup.DownloadError as exc:
+        raise UserError(str(exc)) from exc
+    return {"model_setup": summary}
 
 
 def _create_job(request: dict) -> dict:
@@ -264,6 +280,10 @@ def _handle(request: dict) -> object:
         return {"text": inputs.transcribe_audio(path)}
     if cmd == "config":
         return _save_config(request)
+    if cmd == "download_model":
+        return _download_model(request)
+    if cmd == "model_status":
+        return {"model_setup": _model_state()}
     if cmd == "reveal":
         return {"data_dir": str(DATA_DIR), "jobs_dir": str(JOBS_DIR)}
     raise UserError(f"Unknown command: {cmd}")

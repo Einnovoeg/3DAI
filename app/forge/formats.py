@@ -1,4 +1,4 @@
-"""Hand-written serializers for glTF/GLB, 3MF, USDZ and USDA."""
+"""Hand-written serializers for glTF/GLB, 3MF, AMF, X3D, USDZ and USDA."""
 from __future__ import annotations
 
 import base64
@@ -132,6 +132,19 @@ def _gltf_parts(mesh: trimesh.Trimesh) -> Tuple[Dict[str, Any], bytes]:
 
 
 def gltf_bytes(mesh: trimesh.Trimesh) -> bytes:
+    if has_texture(mesh):
+        # Let trimesh embed the image and buffers as data URIs for a single file.
+        try:
+            from trimesh.exchange.gltf import export_gltf
+
+            result = export_gltf(trimesh.Scene(_interchange_copy(mesh)), embed_buffers=True)
+            for value in result.values():
+                if isinstance(value, bytes) and value[:1] == b"{":
+                    return value
+                if isinstance(value, str):
+                    return value.encode("utf-8")
+        except Exception:
+            pass
     document, binary = _gltf_parts(mesh)
     document["buffers"][0]["uri"] = (
         "data:application/octet-stream;base64," + base64.b64encode(binary).decode("ascii")
@@ -139,7 +152,8 @@ def gltf_bytes(mesh: trimesh.Trimesh) -> bytes:
     return json.dumps(document, separators=(",", ":")).encode("utf-8")
 
 
-def _has_texture(mesh: trimesh.Trimesh) -> bool:
+def has_texture(mesh: trimesh.Trimesh) -> bool:
+    """True when the mesh carries a UV map and a texture material."""
     visual = getattr(mesh, "visual", None)
     uv = getattr(visual, "uv", None)
     material = getattr(visual, "material", None)
@@ -147,6 +161,10 @@ def _has_texture(mesh: trimesh.Trimesh) -> bool:
         return material is not None and uv is not None and len(uv) == len(mesh.vertices)
     except Exception:
         return False
+
+
+def _has_texture(mesh: trimesh.Trimesh) -> bool:
+    return has_texture(mesh)
 
 
 def _interchange_copy(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
@@ -230,6 +248,80 @@ def three_mf_bytes(mesh: trimesh.Trimesh, title: str = "3DAI model") -> bytes:
         archive.writestr("_rels/.rels", relationships)
         archive.writestr("3D/3dmodel.model", model_xml)
     return buffer.getvalue()
+
+
+def amf_bytes(mesh: trimesh.Trimesh, title: str = "3DAI model") -> bytes:
+    """Additive Manufacturing File Format (ISO/ASTM 52915) in millimetres."""
+    work = mesh.copy()
+    try:
+        work.merge_vertices()
+    except Exception:
+        pass
+    vertices = np.asarray(work.vertices, dtype=np.float64)
+    faces = np.asarray(work.faces, dtype=np.int64)
+    if len(faces) == 0:
+        raise ValueError("Cannot export a mesh with no faces.")
+    vertex_lines = "\n".join(
+        "      <vertex><coordinates>"
+        f"<x>{float(x):.6f}</x><y>{float(y):.6f}</y><z>{float(z):.6f}</z>"
+        "</coordinates></vertex>"
+        for x, y, z in vertices
+    )
+    triangle_lines = "\n".join(
+        f"      <triangle><v1>{int(a)}</v1><v2>{int(b)}</v2><v3>{int(c)}</v3></triangle>"
+        for a, b, c in faces
+    )
+    document = f'''<?xml version="1.0" encoding="UTF-8"?>
+<amf unit="millimeter" version="1.1">
+  <metadata type="name">{escape(title)}</metadata>
+  <metadata type="generator">3DAI</metadata>
+  <object id="1">
+    <mesh>
+      <vertices>
+{vertex_lines}
+      </vertices>
+      <triangles>
+{triangle_lines}
+      </triangles>
+    </mesh>
+  </object>
+  <build><item objectid="1"/></build>
+</amf>
+'''
+    return document.encode("utf-8")
+
+
+def x3d_text(mesh: trimesh.Trimesh, title: str = "3DAI model") -> str:
+    """Minimal X3D Interchange model (metres, Y-up) for Web3D and DCC tools."""
+    vertices, _normals, faces = interchange_arrays(mesh)
+    if len(faces) == 0:
+        raise ValueError("Cannot export a mesh with no faces.")
+    points = ",\n          ".join(
+        f"{_usd_number(x)} {_usd_number(y)} {_usd_number(z)}"
+        for x, y, z in vertices
+    )
+    indices = ",\n          ".join(f"{int(a)} {int(b)} {int(c)} -1" for a, b, c in faces)
+    title_clean = escape(title)
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE X3D PUBLIC "ISO//Web3D//DTD X3D 4.0//EN" "https://www.web3d.org/specifications/x3d-4.0.dtd">
+<X3D profile="Interchange" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head>
+    <meta name="generator" content="3DAI"/>
+    <meta name="title" content="{title_clean}"/>
+  </head>
+  <Scene>
+    <WorldInfo title="{title_clean}"/>
+    <Shape>
+      <Appearance>
+        <Material diffuseColor="0.82 0.76 0.68" metallic="0" roughness="0.62"/>
+      </Appearance>
+      <IndexedFaceSet solid="false" coordIndex="{indices}">
+        <Coordinate point="{points}"/>
+      </IndexedFaceSet>
+    </Shape>
+  </Scene>
+</X3D>
+'''
 
 
 def _usd_number(value: float) -> str:

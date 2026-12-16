@@ -53,10 +53,13 @@ Settings; it is also where every job, export and stereo pair is written.
   fills the prompt with the transcript. Pick one of nine engines, choose formats and
   generate. `⌘↩` generates.
 - **Library** — 3D preview (SceneKit, from a USDZ the app exports on demand), print
-  report, extra exports, stereo/spatial pack, files, logs, delete.
-- **Convert** — any 3D format in, any format out. Options include **Resize to the
-  Studio size** (millimetres), solidify watertight, smooth, and **Open in Library**.
-- **Settings** — engine path, data folder, local model paths, **Voice & transcription**
+  report, video frames and contact sheet for video inputs, extra exports,
+  stereo/spatial pack, files, logs, delete.
+- **Convert** — any of the 16 supported 3D formats in, any format out. Options
+  include **Resize to the Studio size** (millimetres), solidify watertight, smooth,
+  and **Open in Library**.
+- **Settings** — engine path, data folder, local model paths, status and
+  **Download** buttons for optional local models, **Voice & transcription**
   fallback settings, optional AI and cloud keys (OpenAI-compatible LLM, fal.ai,
   Replicate), custom engine command template, about and credits.
 
@@ -146,12 +149,27 @@ Key controls expose accessibility identifiers: `studio.speak`, `studio.prompt`,
 The AI engines are optional. Without them the app still makes reliefs, lithophanes,
 procedural forms and conversions. Weights are not bundled.
 
+**Settings → Local models** lists Stable Fast 3D, CLIP, Depth Anything V2 and
+background removal (`u2net`) with **Ready** or **Missing** status. Press **Download**
+to fetch the missing files, with live progress; use **Retry** if a download
+fails. Partial files resume and size/SHA-256 are checked. The same helper works
+in Terminal:
+
+```bash
+app/env/bin/python app/model_setup.py status
+app/env/bin/python app/model_setup.py download depth
+app/env/bin/python app/model_setup.py download --all
+```
+
 | Model | Path setting | Default |
 | --- | --- | --- |
 | Stable Fast 3D + CLIP | `sf3d_dir`, `sf3d_clip_file` | `~/Library/Application Support/3DAI/models/stable-fast-3d`, `.../clip/open_clip_pytorch_model.bin` |
 | Depth Anything V2 Small | `depth_dir` | `~/Library/Application Support/3DAI/models/depth-anything` |
+| Background removal (`u2net`) | `U2NET_HOME` | `~/.u2net/u2net.onnx` |
 
-Set them in Settings → Local models. Package list: `app/requirements-local.txt`.
+Set `THREEDAI_MODELS_DIR` to override the model folder. Package list:
+`app/requirements-local.txt`. Textured photo → 3D results also write the unsealed
+surface as `model_textured.glb` next to the watertight print mesh.
 
 ## Menus and shortcuts
 
@@ -164,8 +182,11 @@ Closing the last window quits the app, which also stops the Python worker.
 
 - The app is ad-hoc signed and not notarized. Other Macs may show a Gatekeeper warning.
 - Blender must be installed for DAE, FBX and BLEND formats.
-- Local AI weights must be downloaded separately. Depth Anything V2 Small is only
-  used for optional AI-depth reliefs; photo reliefs work without it.
+- Local AI weights must be downloaded separately with the Settings buttons or
+  `app/model_setup.py`. Depth Anything V2 Small is used for optional AI-depth
+  reliefs; photo reliefs work without it. Sealed print meshes lose the photo
+texture, so the unsealed textured surface is saved separately as
+`model_textured.glb`.
 - The AI designer needs an OpenAI-compatible endpoint and model. The cloud engine
   needs a fal.ai or Replicate key and provider credits. The custom command engine
   needs a command template. Set them in Settings → Optional AI & cloud.

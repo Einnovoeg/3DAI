@@ -30,6 +30,7 @@ final class EngineStore: ObservableObject {
     @Published var capabilities: [String: Any] = [:]
     @Published var formats: [[String: Any]] = []
     @Published var defaults: [String: Any] = [:]
+    @Published var modelSetup: [String: Any] = [:]
     @Published var section: AppSection = .studio
     @Published var selectedJobID: String?
     @Published var attached: [URL] = []
@@ -69,6 +70,17 @@ final class EngineStore: ObservableObject {
     }
 
     var selectedJob: Job? { jobs.first { $0.id == selectedJobID } }
+    var modelComponents: [[String: Any]] { (modelSetup["components"] as? [[String: Any]]) ?? [] }
+    var modelDownloads: [String: [String: Any]] { (modelSetup["downloads"] as? [String: [String: Any]]) ?? [:] }
+    var modelDownloadRunning: Bool {
+        modelDownloads.values.contains { ($0["status"] as? String) == "running" }
+    }
+    func modelComponent(_ id: String) -> [String: Any] {
+        modelComponents.first { ($0["id"] as? String) == id } ?? [:]
+    }
+    func modelDownload(_ id: String) -> [String: Any] {
+        modelDownloads[id] ?? [:]
+    }
 
     // MARK: - Boot
 
@@ -137,7 +149,7 @@ final class EngineStore: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.state == .ready else { return }
-                let active = self.busy || self.jobs.contains { $0.isRunning || $0.spatialStatus == "running" }
+                let active = self.busy || self.modelDownloadRunning || self.jobs.contains { $0.isRunning || $0.spatialStatus == "running" }
                 guard active else { return }
                 await self.refreshState()
                 if let id = self.selectedJob?.id { await self.refreshJob(id) }
@@ -152,6 +164,7 @@ final class EngineStore: ObservableObject {
             capabilities = (result["capabilities"] as? [String: Any]) ?? [:]
             formats = (result["formats"] as? [[String: Any]]) ?? []
             defaults = (result["defaults"] as? [String: Any]) ?? [:]
+            if let setup = result["model_setup"] as? [String: Any] { modelSetup = setup }
             jobs = parseJobs(result["jobs"])
             if selectedJobID == nil { selectedJobID = jobs.first?.id }
             let running = jobs.contains { $0.isRunning || $0.spatialStatus == "running" }
@@ -213,6 +226,7 @@ final class EngineStore: ObservableObject {
             spatial: (raw["spatial"] as? [String: Any]) ?? [:],
             options: (raw["options"] as? [String: Any]) ?? [:],
             generator: (raw["generator"] as? [String: Any]) ?? [:],
+            media: (raw["media"] as? [String: Any]) ?? [:],
             logs: logs,
             createdAt: str(raw["created_at"])
         )
@@ -282,10 +296,21 @@ final class EngineStore: ObservableObject {
         }
     }
 
-    func makeSpatial(jobID: String) async {
+    func makeSpatial(jobID: String, width: Int = 900, separation: Double = 3.5) async {
         do {
-            if let result = try await client.call("spatial", ["job_id": jobID]) as? [String: Any] {
+            if let result = try await client.call("spatial", ["job_id": jobID, "width": width, "separation": separation]) as? [String: Any] {
                 replace(parseJob(result))
+            }
+        } catch {
+            banner = error.localizedDescription
+        }
+    }
+
+    func downloadModel(_ component: String, force: Bool = false) async {
+        do {
+            if let result = try await client.call("download_model", ["component": component, "force": force]) as? [String: Any] {
+                if let setup = result["model_setup"] as? [String: Any] { modelSetup = setup }
+                await refreshState()
             }
         } catch {
             banner = error.localizedDescription
@@ -399,7 +424,7 @@ final class EngineStore: ObservableObject {
         if ["png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "avif", "bmp", "tif", "tiff"].contains(ext) { return "image" }
         if ["mp4", "mov", "m4v", "webm", "avi", "mkv"].contains(ext) { return "video" }
         if ["mp3", "wav", "m4a", "aac", "flac", "ogg", "aiff"].contains(ext) { return "audio" }
-        if ["stl", "obj", "ply", "glb", "gltf", "3mf", "usdz", "usda", "dae", "fbx", "blend"].contains(ext) { return "mesh" }
+        if ["stl", "obj", "ply", "glb", "gltf", "3mf", "amf", "off", "x3d", "usdz", "usd", "usda", "usdc", "dae", "fbx", "blend"].contains(ext) { return "mesh" }
         return "file"
     }
 
@@ -421,6 +446,11 @@ final class EngineStore: ObservableObject {
         case "gltf": return "model/gltf+json"
         case "3mf": return "model/3mf"
         case "ply": return "model/ply"
+        case "amf": return "application/x-amf"
+        case "off": return "model/off"
+        case "x3d": return "model/x3d+xml"
+        case "usdz": return "model/vnd.usdz+zip"
+        case "usdc": return "model/vnd.usd"
         default: return "application/octet-stream"
         }
     }

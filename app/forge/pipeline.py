@@ -10,7 +10,8 @@ import trimesh
 
 from . import config, inputs, spatial
 from .errors import ForgeError, GenerationError, UserError
-from .exporters import export_mesh, ensure_preview_files
+from .exporters import ensure_preview_files, export_mesh, export_textured_glb
+from .formats import has_texture
 from .generators.cloud import build_cloud_mesh
 from .generators.command import build_command_mesh
 from .generators.parametric import build_parametric
@@ -24,6 +25,7 @@ from .mesh_ops import (
     mesh_report,
     smooth_mesh,
     transform_for_print,
+    transform_with_factor,
 )
 from .options import normalize_options
 from .render import render_thumbnail
@@ -341,6 +343,13 @@ def run_generation(job_id: str, manager: Any) -> None:
         if len(mesh.faces) == 0:
             raise GenerationError("The generator produced an empty mesh.")
 
+        # Keep a textured copy of a generated mesh before repair or watertight
+        # sealing. Voxel sealing removes UVs, so the copy can be exported as an
+        # extra source GLB for texture-aware apps while print files stay sealed.
+        textured_source: Optional[trimesh.Trimesh] = (
+            mesh.copy() if has_texture(mesh) else None
+        )
+
         if opts.get("repair", True):
             stage(62, "Repairing the mesh")
             mesh = clean_mesh(mesh, fill=True, fix=True, merge=True, remove_small=False)
@@ -369,22 +378,27 @@ def run_generation(job_id: str, manager: Any) -> None:
         generated = engine not in {"import"}
         scale_target = opts.get("max_mm")
         scaled = False
+        scale_factor = 1.0
         if generated:
             if not scale_target:
                 scale_target = float(config.value("default_max_mm") or 120)
             stage(72, "Scaling for printing")
             mesh, factor = transform_for_print(mesh, max_mm=float(scale_target))
+            scale_factor = float(factor)
             scaled = True
             meta["scale_factor"] = round(float(factor), 6)
         elif opts.get("resize") and scale_target:
             stage(72, "Scaling for printing")
             mesh, factor = transform_for_print(mesh, max_mm=float(scale_target))
+            scale_factor = float(factor)
             scaled = True
             meta["scale_factor"] = round(float(factor), 6)
         else:
             # Keep imported geometry exactly where it was so conversions are lossless.
             if mesh.volume < 0:
                 mesh.invert()
+        if textured_source is not None and (generated or scaled):
+            textured_source = transform_with_factor(textured_source, scale_factor)
 
         if len(mesh.faces) == 0:
             raise GenerationError("The mesh became empty during post-processing.")
@@ -423,6 +437,15 @@ def run_generation(job_id: str, manager: Any) -> None:
             outputs.extend(preview_outputs)
             if preview_outputs:
                 preview_name = preview_outputs[0]["name"]
+        if textured_source is not None and not has_texture(mesh):
+            source_output = export_textured_glb(textured_source, job_dir / "out")
+            if source_output:
+                outputs.append(source_output)
+                meta["textured_source"] = source_output["name"]
+                log(
+                    "Saved the textured source surface as model_textured.glb "
+                    "(not watertight) next to the sealed print mesh."
+                )
         if not outputs:
             raise GenerationError("No export formats could be written. Check the logs.")
         if not preview_name:

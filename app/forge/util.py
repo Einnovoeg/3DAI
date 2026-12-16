@@ -8,6 +8,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -27,6 +28,24 @@ CONFIG_PATH = DATA_DIR / "config.json"
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def models_root() -> Path:
+    """Per-user folder for optional local model weights.
+
+    Use THREEDAI_MODELS_DIR to relocate it (tests and custom installs).
+    """
+    override = os.environ.get("THREEDAI_MODELS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    home = Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "3DAI" / "models"
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA")
+        return (Path(base) if base else home / "AppData" / "Local") / "3DAI" / "models"
+    base = os.environ.get("XDG_DATA_HOME")
+    return (Path(base) if base else home / ".local" / "share") / "3DAI" / "models"
 
 
 def interchange_from_print(
@@ -309,7 +328,7 @@ def file_kind(name: str, content_type: str = "") -> str:
         return "video"
     if ext in {"mp3", "wav", "m4a", "aac", "flac", "ogg", "oga", "opus", "aiff", "aif"}:
         return "audio"
-    if ext in {"stl", "obj", "ply", "glb", "gltf", "3mf", "off", "fbx", "blend", "usdz", "usd", "usda", "usdc", "dae"}:
+    if ext in {"stl", "obj", "ply", "glb", "gltf", "3mf", "off", "amf", "x3d", "fbx", "blend", "usdz", "usd", "usda", "usdc", "dae"}:
         return "mesh"
     if (content_type or "").startswith("image/"):
         return "image"

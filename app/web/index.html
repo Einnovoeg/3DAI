@@ -100,11 +100,11 @@
 
             <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Add input files" title="Drop any photo, video, audio clip or 3D file here, or click to browse">
               <input id="file-input" type="file" multiple hidden
-                accept="image/*,video/*,audio/*,.stl,.obj,.ply,.glb,.gltf,.3mf,.off,.fbx,.blend,.usdz,.usd,.usda,.usdc,.dae" title="Choose photos, videos, audio or 3D files to attach">
+                accept="image/*,video/*,audio/*,.stl,.obj,.ply,.glb,.gltf,.3mf,.amf,.off,.x3d,.fbx,.blend,.usdz,.usd,.usda,.usdc,.dae" title="Choose photos, videos, audio or 3D files to attach">
               <div class="drop-icon"><svg class="icon"><use href="#i-upload"/></svg></div>
               <div class="drop-copy">
                 <strong>Drop anything here</strong>
-                <span>image · video · voice · STL / OBJ / GLB / 3MF / FBX / DAE</span>
+                <span>image · video · voice · STL / OBJ / GLB / 3MF / AMF / OFF / X3D / USD / FBX / DAE</span>
               </div>
               <button type="button" class="ghost compact" id="browse-btn" title="Choose photos, videos, audio or 3D files from this computer">Browse</button>
             </div>
@@ -384,7 +384,7 @@
               <p>Bring STL, OBJ, PLY, GLB/glTF, 3MF, DAE, FBX, BLEND or USD. Clean it, scale it, then write any format.</p>
             </div>
             <div class="dropzone" id="convert-dropzone" tabindex="0" role="button" aria-label="Add a 3D file" title="Drop one 3D file here or click to browse">
-              <input id="convert-file-input" type="file" hidden accept=".stl,.obj,.ply,.glb,.gltf,.3mf,.off,.fbx,.blend,.usdz,.usd,.usda,.usdc,.dae" title="Choose a 3D file to convert">
+              <input id="convert-file-input" type="file" hidden accept=".stl,.obj,.ply,.glb,.gltf,.3mf,.amf,.off,.x3d,.fbx,.blend,.usdz,.usd,.usda,.usdc,.dae" title="Choose a 3D file to convert">
               <div class="drop-icon"><svg class="icon"><use href="#i-mesh"/></svg></div>
               <div class="drop-copy"><strong>Drop one 3D file</strong><span>STL · OBJ · PLY · GLB · glTF · 3MF · USDZ · DAE · FBX · BLEND</span></div>
               <button type="button" class="ghost compact" id="convert-browse" title="Choose a 3D file to convert">Browse</button>
@@ -410,7 +410,7 @@
           <aside class="panel subtle">
             <p class="eyebrow">What survives</p>
             <h3>Geometry, units and sanity</h3>
-            <p>3DAI keeps triangle geometry. Print files (STL, 3MF, OBJ, PLY) are written in millimetres with Z up; GLB and glTF use metres and Y up for 3D apps and WebXR. Colors and textures are not preserved by the STL/3MF path.</p>
+            <p>3DAI keeps triangle geometry and textures in GLB/glTF. Print files (STL, 3MF, AMF, OFF) are written in millimetres with Z up; GLB, glTF and X3D use metres and Y up for 3D apps and WebXR. Textures are not preserved by STL/3MF/AMF.</p>
             <div class="spec-list">
               <div><span>Print</span><strong>STL · 3MF</strong></div>
               <div><span>Web / AR / VR</span><strong>GLB · glTF · USDZ</strong></div>
@@ -537,6 +537,12 @@
           </form>
 
           <aside class="settings-side">
+            <div class="panel subtle" id="models-panel">
+              <p class="eyebrow">On-device AI</p>
+              <h3>Optional models</h3>
+              <p class="inline-note">Download once. Files stay on this computer and work offline.</p>
+              <div class="model-list" id="model-list"></div>
+            </div>
             <div class="panel subtle">
               <p class="eyebrow">This machine</p>
               <h3>Capabilities</h3>
@@ -576,9 +582,9 @@
       <section><h3>Inputs</h3><p>Type a description, dictate with the microphone, drop a photo or video, or import an STL/OBJ/PLY/GLB/3MF/DAE/FBX/BLEND/USD file. Inputs can be combined; Auto chooses the strongest route.</p></section>
       <section><h3>Local engines</h3><p><strong>Photo relief</strong> turns an image into a printable plaque. <strong>Lithophane</strong> controls thickness by brightness for backlit prints. <strong>Procedural</strong> interprets a text prompt as a printable SDF sculpture in the style of a vase, gear, robot, planet and more. <strong>Import</strong> repairs and converts 3D files.</p></section>
       <section><h3>Optional AI</h3><p><strong>AI designer</strong> asks an OpenAI-compatible LLM to write a safe signed-distance expression. <strong>Cloud image → 3D</strong> sends your image to fal.ai or Replicate and downloads a mesh. These use your keys and credits.</p></section>
-      <section><h3>Print readiness</h3><p>Every result gets a watertightness check, body count, real millimetre dimensions, volume and overhang warning. Generated models sit on the build plate at the requested longest side. STL/3MF/OBJ/PLY are in millimetres with Z up; GLB/glTF are in metres with Y up; USDZ/USDA use Y up with a 1 mm stage unit. Use your slicer's repair tool if a cloud mesh arrives damaged.</p></section>
+      <section><h3>Print readiness</h3>              <p>Every result gets a watertightness check, body count, real millimetre dimensions, volume and overhang warning. Generated models sit on the build plate at the requested longest side. STL/3MF/AMF/OBJ/PLY/OFF are in millimetres with Z up; GLB/glTF and X3D are in metres with Y up; USDZ/USDA/USDC use Y up. Use your slicer's repair tool if a cloud mesh arrives damaged.</p></section>
       <section><h3>VR & spatial</h3><p>The VR Studio uses WebXR. On a standalone headset, open the HTTPS link from the headset panel. Spatial export renders true left/right views plus a depth map, side-by-side image, cross-eye view, anaglyph and MPO stereo photo. These are stereoscopic images made from your model, not an iPhone spatial-camera capture.</p></section>
-      <section><h3>Formats</h3><p>Write STL, ASCII STL, OBJ, PLY, GLB, glTF, 3MF, USDZ, USDA, and — when Blender is installed — DAE, FBX and BLEND. glTF embeds its buffer so the file is self-contained.</p></section>
+      <section><h3>Formats</h3><p>Write STL, ASCII STL, OBJ, PLY, GLB, glTF, 3MF, AMF, OFF, X3D, USDZ, USDA, and — when Blender is installed — USDC, DAE, FBX and BLEND. glTF embeds its buffer and image so the file is self-contained. Textured GLB/glTF keep their image; the sealed print mesh and STL/3MF/AMF do not carry textures.</p></section>
       <section><h3>The app</h3><p>3DAI opens as its own window on a computer. On iPhone or Android, open the tunnel link and choose <strong>Add to Home Screen</strong>; the phone app views finished objects and VR, while generation stays on the computer.</p></section>
       <section><h3>Keyboard</h3><p><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd> forges. <kbd>Esc</kbd> closes dialogs. <kbd>?</kbd> opens this manual.</p></section>
       <section><h3>Credits &amp; license</h3><p>3DAI is open source under the MIT License. Local image-to-3D uses Stable Fast 3D — <strong>Powered by Stability AI</strong> (Stability AI Community License). 3D previews use three.js (MIT, © three.js authors). Depth Anything V2, OpenCLIP and Blender are optional and not bundled. See THIRD_PARTY_NOTICES.md for full credits.</p></section>

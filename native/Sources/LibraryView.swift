@@ -88,6 +88,8 @@ struct LibraryView: View {
 struct JobDetailView: View {
     @EnvironmentObject private var store: EngineStore
     let jobID: String
+    @State private var spatialWidth = 900
+    @State private var spatialSeparation = 3.5
 
     private var job: Job? { store.jobs.first { $0.id == jobID } }
 
@@ -156,6 +158,7 @@ struct JobDetailView: View {
                         .foregroundStyle(.orange)
                 }
                 stats(job)
+                if job.hasMedia { mediaPanel(job) }
                 exportPanel(job)
                 spatialPanel(job)
                 filesPanel(job)
@@ -210,6 +213,80 @@ struct JobDetailView: View {
         }
     }
 
+    private func mediaPanel(_ job: Job) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Video frames")
+                    .font(.headline)
+                    .accessibilityIdentifier("library.media-panel")
+                Spacer()
+                Text("Best frame used").font(.caption2).foregroundStyle(.secondary)
+            }
+            if let contact = job.contactSheetPath {
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: contact))
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let image = NSImage(contentsOfFile: contact) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: 150)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        } else {
+                            Label("Contact sheet", systemImage: "photo.on.rectangle")
+                                .font(.caption)
+                        }
+                        Text("Contact sheet")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open the contact sheet of all extracted video frames")
+                .accessibilityIdentifier("library.media-contact")
+            }
+            if !job.mediaFrames.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(job.mediaFrames.enumerated()), id: \.offset) { index, frame in
+                            let path = (frame["path"] as? String) ?? ""
+                            let time = (frame["time"] as? Double) ?? 0
+                            let best = (frame["best"] as? Bool) ?? false
+                            Button {
+                                if !path.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                            } label: {
+                                VStack(spacing: 2) {
+                                    if !path.isEmpty, let thumb = NSImage(contentsOfFile: path) {
+                                        Image(nsImage: thumb)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                            .frame(width: 76, height: 62)
+                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.black.opacity(0.25))
+                                            .frame(width: 76, height: 62)
+                                    }
+                                    Text(String(format: "%.1f", time) + "s" + (best ? " ★" : ""))
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(best ? Color.green : Color.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help(best ? "Open the best frame, used for this model" : "Open this extracted video frame")
+                            .accessibilityIdentifier("library.media-frame-\(index)")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
     private func exportPanel(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Export").font(.headline)
@@ -252,8 +329,15 @@ struct JobDetailView: View {
 
     private func missingFormats(_ job: Job) -> [String] {
         let present = Set(job.outputs.map { $0.type })
-        return ["stl", "obj", "ply", "glb", "gltf", "3mf", "usdz", "usda", "dae", "fbx", "blend"]
-            .filter { !present.contains($0) }
+        let ids = store.formats.compactMap { item -> String? in
+            guard let id = item["id"] as? String else { return nil }
+            if let available = item["available"] as? Bool, !available { return nil }
+            return id
+        }
+        let all = ids.isEmpty
+            ? ["stl", "stl_ascii", "obj", "ply", "glb", "gltf", "3mf", "amf", "off", "x3d", "usdz", "usda", "usdc", "dae", "fbx", "blend"]
+            : ids
+        return all.filter { !present.contains($0) }
     }
 
     private func spatialPanel(_ job: Job) -> some View {
@@ -261,19 +345,54 @@ struct JobDetailView: View {
             HStack {
                 Text("Spatial").font(.headline)
                 Spacer()
+                if !job.spatialFiles.isEmpty {
+                    Button("Reveal files") {
+                        NSWorkspace.shared.activateFileViewerSelecting(job.spatialFiles.map { URL(fileURLWithPath: $0) })
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Reveal the stereo images, depth map, MPO photo and metadata in Finder")
+                    .accessibilityIdentifier("library.reveal-spatial")
+                }
                 Button(job.spatialStatus == "running" ? "Rendering…" : "Make stereo pair") {
-                    Task { await store.makeSpatial(jobID: job.id) }
+                    Task { await store.makeSpatial(jobID: job.id, width: spatialWidth, separation: spatialSeparation) }
                 }
                 .font(.caption)
                 .disabled(job.isRunning || job.spatialStatus == "running")
-                .help("Render left/right stereo views, depth map, side-by-side and anaglyph images")
+                .help("Render left/right stereo views, depth map, side-by-side, cross-eye, anaglyph and MPO images")
+                .accessibilityIdentifier("library.make-spatial")
+            }
+            HStack(spacing: 10) {
+                Picker("", selection: $spatialWidth) {
+                    Text("640 px").tag(640)
+                    Text("900 px").tag(900)
+                    Text("1200 px").tag(1200)
+                    Text("1500 px").tag(1500)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(width: 100)
+                .help("Image width for the stereo render")
+                .accessibilityIdentifier("library.spatial-width")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Separation · \(spatialSeparation, specifier: "%.1f")%").font(.caption2).foregroundStyle(.secondary)
+                    Slider(value: $spatialSeparation, in: 0.5...9.0, step: 0.1)
+                        .frame(width: 120)
+                        .help("Distance between the left and right eye views")
+                        .accessibilityIdentifier("library.spatial-separation")
+                }
             }
             if job.spatialStatus == "running" {
                 ProgressView(value: Double((job.spatial["progress"] as? Int) ?? 0), total: 100)
+                    .help((job.spatial["stage"] as? String) ?? "Rendering the stereo pack")
+            }
+            if job.spatialStatus == "error", let error = job.spatial["error"] as? String {
+                Text(error).font(.caption).foregroundStyle(.orange)
             }
             let images = job.spatialFiles.filter { $0.hasSuffix(".png") || $0.hasSuffix(".jpg") }
             if images.isEmpty {
-                Text("Side-by-side, cross-eye and anaglyph images for a headset or stereo viewer.")
+                Text("Side-by-side, cross-eye and anaglyph images for a headset or stereo viewer, plus a depth map and MPO stereo photo.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

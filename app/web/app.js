@@ -12,14 +12,18 @@ const FALLBACK_FORMATS = [
   { id: 'glb', label: 'GLB · web / AR / VR', extension: '.glb', note: 'Best preview, WebXR and AR format.', available: true },
   { id: 'gltf', label: 'glTF · web', extension: '.gltf', note: 'JSON glTF with embedded buffer.', available: true },
   { id: '3mf', label: '3MF · modern slicer', extension: '.3mf', note: 'Keeps units; modern slicers.', available: true },
+  { id: 'amf', label: 'AMF · print exchange', extension: '.amf', note: 'Additive manufacturing XML in millimetres.', available: true },
+  { id: 'off', label: 'OFF · mesh exchange', extension: '.off', note: 'Readable polygon mesh for DCC and CAD tools.', available: true },
+  { id: 'x3d', label: 'X3D · Web3D', extension: '.x3d', note: 'Web3D scene in metres, Y-up.', available: true },
   { id: 'usdz', label: 'USDZ · Apple AR', extension: '.usdz', note: 'Apple AR Quick Look.', available: true },
-  { id: 'usda', label: 'USDA · USD apps', extension: '.usda', note: 'Editable USD text.', available: true },
+  { id: 'usda', label: 'USDA · USD text', extension: '.usda', note: 'Editable USD text.', available: true },
+  { id: 'usdc', label: 'USDC · binary USD', extension: '.usdc', note: 'Requires Blender.', available: false },
   { id: 'dae', label: 'DAE · Collada', extension: '.dae', note: 'Requires Blender.', available: false },
   { id: 'fbx', label: 'FBX · game / DCC', extension: '.fbx', note: 'Requires Blender.', available: false },
   { id: 'blend', label: 'Blender project', extension: '.blend', note: 'Requires Blender.', available: false },
 ];
 
-const MESH_TYPES = new Set(['stl', 'stl_ascii', 'obj', 'ply', 'glb', 'gltf', '3mf', 'usdz', 'usda', 'dae', 'fbx', 'blend']);
+const MESH_TYPES = new Set(['stl', 'stl_ascii', 'obj', 'ply', 'glb', 'gltf', '3mf', 'amf', 'off', 'x3d', 'usdz', 'usda', 'usdc', 'dae', 'fbx', 'blend']);
 const IMAGE_TYPES = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
 const ENGINE_LABELS = {
   auto: 'Auto route',
@@ -69,6 +73,8 @@ const state = {
   jobs: [],
   defaults: {},
   config: {},
+  models: null,
+  modelTimer: null,
   activeJob: null,
   convertFile: null,
   selectedFiles: [],
@@ -140,7 +146,7 @@ function kindOf(file) {
   if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif'].includes(ext)) return 'image';
   if (mime.startsWith('video/') || ['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', 'ogv'].includes(ext)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'aiff', 'aif'].includes(ext)) return 'audio';
-  if (['stl', 'obj', 'ply', 'glb', 'gltf', '3mf', 'off', 'fbx', 'blend', 'usdz', 'usd', 'usda', 'usdc', 'dae'].includes(ext)) return 'mesh';
+  if (['stl', 'obj', 'ply', 'glb', 'gltf', '3mf', 'amf', 'off', 'x3d', 'fbx', 'blend', 'usdz', 'usd', 'usda', 'usdc', 'dae'].includes(ext)) return 'mesh';
   return 'file';
 }
 
@@ -504,8 +510,131 @@ function applyCapabilities(capabilities = {}) {
   }
   add('cloudflared', capabilities.cloudflared ? 'available' : 'not found', Boolean(capabilities.cloudflared));
   add('HEIC images', capabilities.heif ? 'supported' : 'not available', Boolean(capabilities.heif));
+  if (capabilities.ai3d) {
+    const ready = Boolean(capabilities.ai3d.ready);
+    add('Stable Fast 3D', ready ? 'ready' : 'not installed', ready, capabilities.ai3d.reason || 'Local photo → 3D model');
+  }
+  if (capabilities.depth) {
+    const ready = Boolean(capabilities.depth.ready);
+    add('Depth Anything V2', ready ? 'ready' : 'not installed', ready, capabilities.depth.reason || 'AI depth for reliefs');
+  }
+  if (capabilities.transcription) {
+    const ready = Boolean(capabilities.transcription.ready);
+    add('Voice fallback', ready ? (capabilities.transcription.mode === 'command' ? 'local command' : 'endpoint') : 'not set', ready, capabilities.transcription.message || 'Speech-to-text fallback');
+  }
   add('CPU cores', String(capabilities.cpus || '—'), true);
 }
+
+function renderModels(setup) {
+  const list = $('#model-list');
+  if (!list) return;
+  list.replaceChildren();
+  const components = setup?.components || [];
+  if (!components.length) {
+    const note = document.createElement('p');
+    note.className = 'inline-note';
+    note.textContent = 'Checking model files…';
+    list.append(note);
+    return;
+  }
+  const downloads = setup?.downloads || {};
+  for (const item of components) {
+    const task = downloads[item.id] || null;
+    const running = task?.status === 'running';
+    const failed = task?.status === 'error';
+    const row = document.createElement('div');
+    row.className = 'model-row';
+    row.title = `${item.title}: ${item.purpose || ''}`.trim();
+    const head = document.createElement('div');
+    head.className = 'model-head';
+    const name = document.createElement('strong');
+    name.textContent = item.title;
+    const status = document.createElement('span');
+    status.className = item.ready ? 'cap-ok' : (running ? 'model-busy' : 'cap-off');
+    status.textContent = running
+      ? `Downloading… ${Number(task.progress) || 0}%`
+      : (item.ready ? 'Ready' : (failed ? 'Download failed' : 'Missing'));
+    head.append(name, status);
+    row.append(head);
+    const detail = document.createElement('div');
+    detail.className = 'model-detail';
+    detail.textContent = failed
+      ? (task.error || 'Download failed.')
+      : running
+        ? (task.stage || 'Downloading…')
+        : `${item.size} · ${item.ready ? 'installed' : 'not installed'}`;
+    row.append(detail);
+    if (running) {
+      const bar = document.createElement('progress');
+      bar.max = 100;
+      bar.value = Number(task.progress) || 0;
+      bar.title = task.stage || 'Download progress';
+      row.append(bar);
+    }
+    if (!item.ready || failed) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ghost compact model-download';
+      button.dataset.model = item.id;
+      button.textContent = failed ? 'Try again' : 'Download';
+      button.title = `Download ${item.title} (${item.size}) into the local model folder`;
+      button.addEventListener('click', () => startModelDownload(item.id, button));
+      row.append(button);
+    } else if (item.dir) {
+      const folder = document.createElement('div');
+      folder.className = 'model-folder';
+      folder.textContent = item.dir;
+      row.append(folder);
+    }
+    list.append(row);
+  }
+}
+
+async function startModelDownload(component, button) {
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Starting…';
+  }
+  try {
+    const setup = await api('/api/models/download', { method: 'POST', body: { component } });
+    state.models = setup;
+    renderModels(setup);
+    toast('Model download started. Keep this page open.', 'info');
+    scheduleModelPoll();
+  } catch (error) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Download';
+    }
+    toast(error.message, 'error');
+  }
+}
+
+function scheduleModelPoll() {
+  window.clearTimeout(state.modelTimer);
+  const downloads = state.models?.downloads || {};
+  if (!Object.values(downloads).some((task) => task.status === 'running')) return;
+  state.modelTimer = window.setTimeout(async () => {
+    try {
+      const setup = await api('/api/models');
+      state.models = setup;
+      renderModels(setup);
+      if (Object.values(setup.downloads || {}).some((task) => task.status === 'running')) {
+        scheduleModelPoll();
+        return;
+      }
+      const data = await api('/api/state');
+      state.meta = { ...(state.meta || {}), ...data };
+      state.models = data.model_setup || setup;
+      applyCapabilities(data.capabilities || {});
+      renderModels(state.models);
+      toast('Model download finished. New jobs can use it now.', 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }, 1500);
+}
+
 
 async function loadState() {
   const data = await api('/api/state');
@@ -514,9 +643,11 @@ async function loadState() {
   state.defaults = data.defaults || {};
   state.config = data.config || {};
   state.jobs = data.jobs || [];
+  state.models = data.model_setup || null;
   $('#version-label').textContent = data.version || '1.1.0';
   applyConfig(state.config);
   applyCapabilities(data.capabilities || {});
+  renderModels(state.models);
   renderFormatChoices();
   applyDefaults();
   renderLibrary();
@@ -556,6 +687,8 @@ async function saveSettings(event) {
     state.config = data.config || {};
     applyConfig(state.config);
     applyCapabilities(data.capabilities || {});
+    state.models = data.model_setup || state.models;
+    renderModels(state.models);
     applyDefaults();
     toast('Settings saved. New jobs use these defaults.', 'success');
   } catch (error) {

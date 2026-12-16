@@ -18,10 +18,11 @@ from PIL import Image
 
 from .. import config
 from ..errors import GenerationError, UserError
+from ..util import models_root
 
 APP_DIR = Path(__file__).resolve().parents[2]
 VENDOR_DIR = APP_DIR / "vendor" / "sf3d"
-WEIGHT_NAMES = ("model.safetensors",)
+WEIGHT_NAMES = ("config.yaml", "model.safetensors", "dinov2-large-config.json")
 
 _LOCK = threading.Lock()
 _MODEL: Any = None
@@ -43,7 +44,7 @@ def _ensure_vendor() -> None:
 
 def _models_root() -> Path:
     """Default per-user folder for optional local model weights."""
-    return Path.home() / "Library" / "Application Support" / "3DAI" / "models"
+    return models_root()
 
 
 def model_dir() -> Path:
@@ -67,9 +68,7 @@ def clip_file() -> Optional[Path]:
 
 def weights_ready() -> bool:
     root = model_dir()
-    return (root / "config.yaml").is_file() and all(
-        (root / name).is_file() for name in WEIGHT_NAMES
-    )
+    return all((root / name).is_file() for name in WEIGHT_NAMES)
 
 
 def availability() -> Dict[str, Any]:
@@ -78,10 +77,12 @@ def availability() -> Dict[str, Any]:
         "ready": weights_ready(),
         "dir": str(root),
         "clip": str(clip_file()) if clip_file() else "",
+        "u2net": str(Path(os.environ.get("U2NET_HOME") or Path.home() / ".u2net") / "u2net.onnx"),
         "reason": (
             ""
             if weights_ready()
-            else f"Stable Fast 3D weights were not found in {root}."
+            else f"Stable Fast 3D weights were not found in {root}. "
+            "Run app/env/bin/python app/model_setup.py download sf3d clip u2net."
         ),
     }
 
@@ -150,9 +151,6 @@ def load_model() -> Any:
             return _MODEL
         _ensure_vendor()
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
-        os.environ.setdefault(
-            "U2NET_HOME", str(Path(config.value("data_dir") or APP_DIR / "data") / "u2net")
-        )
 
         import torch
 
@@ -181,15 +179,18 @@ def _cutout(image_path: Path, margin: float = 0.85) -> Image.Image:
     has_alpha = bool(np.asarray(image)[:, :, 3].min() < 250)
     if not has_alpha:
         try:
+            # rembg looks in U2NET_HOME (default ~/.u2net). Set it before the
+            # import so every job in this worker uses the same model file.
+            os.environ.setdefault("U2NET_HOME", str(Path.home() / ".u2net"))
             import rembg
 
             session = rembg.new_session("u2net")
             image = rembg.remove(image, session=session, post_process_mask=True)
         except Exception as exc:  # pragma: no cover - depends on optional download
             raise UserError(
-                "Removing the background needs the u2net model (about 176 MB) the first "
-                "time. Check the connection, or upload a PNG with transparency. "
-                f"({exc})"
+                "Removing the background needs the u2net model (about 176 MB). "
+                "Run app/env/bin/python app/model_setup.py download u2net, "
+                f"or upload a PNG with transparency. ({exc})"
             ) from exc
     from sf3d.utils import resize_foreground
 

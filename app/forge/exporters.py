@@ -9,7 +9,16 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import trimesh
 
 from .errors import ForgeError, UserError
-from .formats import glb_bytes, gltf_bytes, three_mf_bytes, usda_text, usdz_bytes
+from .formats import (
+    amf_bytes,
+    glb_bytes,
+    gltf_bytes,
+    has_texture,
+    three_mf_bytes,
+    usda_text,
+    usdz_bytes,
+    x3d_text,
+)
 from .mesh_ops import blender_convert, make_watertight
 from .util import probe_blender
 
@@ -21,12 +30,18 @@ MIME = {
     "glb": "model/gltf-binary",
     "gltf": "model/gltf+json",
     "3mf": "model/3mf",
+    "amf": "application/x-amf",
+    "off": "model/off",
+    "x3d": "model/x3d+xml",
     "usdz": "model/vnd.usdz+zip",
     "usda": "text/plain",
+    "usdc": "model/vnd.usd",
     "dae": "model/vnd.collada+xml",
     "fbx": "application/octet-stream",
     "blend": "application/octet-stream",
 }
+
+BLENDER_FORMATS = {"fbx", "blend", "dae", "usdc"}
 
 LABELS = {
     "stl": "STL · slicer",
@@ -36,8 +51,12 @@ LABELS = {
     "glb": "GLB · web / AR / VR",
     "gltf": "glTF · web",
     "3mf": "3MF · modern slicer",
+    "amf": "AMF · print exchange",
+    "off": "OFF · mesh exchange",
+    "x3d": "X3D · Web3D",
     "usdz": "USDZ · Apple AR",
-    "usda": "USDA · USD apps",
+    "usda": "USDA · USD text",
+    "usdc": "USDC · binary USD",
     "dae": "DAE · Collada",
     "fbx": "FBX · game / DCC",
     "blend": "Blender project",
@@ -51,8 +70,12 @@ EXTENSIONS = {
     "glb": ".glb",
     "gltf": ".gltf",
     "3mf": ".3mf",
+    "amf": ".amf",
+    "off": ".off",
+    "x3d": ".x3d",
     "usdz": ".usdz",
     "usda": ".usda",
+    "usdc": ".usdc",
     "dae": ".dae",
     "fbx": ".fbx",
     "blend": ".blend",
@@ -66,8 +89,12 @@ NOTES = {
     "glb": "Best preview, WebXR and AR format.",
     "gltf": "JSON glTF with an embedded binary buffer.",
     "3mf": "Keeps units and is supported by modern slicers.",
+    "amf": "Additive manufacturing XML in millimetres, with no textures.",
+    "off": "Readable polygon mesh for MeshLab, Blender and CAD tools.",
+    "x3d": "Web3D scene in metres, Y-up; opens in Web3D and DCC viewers.",
     "usdz": "Apple AR Quick Look (USDZ).",
     "usda": "Editable USD text for DCC pipelines.",
+    "usdc": "Binary USD for DCC pipelines; requires Blender.",
     "dae": "Collada for DCC pipelines; requires Blender.",
     "obj": "Widely supported DCC interchange format.",
     "ply": "Mesh/point-cloud interchange.",
@@ -81,14 +108,14 @@ def formats_catalog() -> List[Dict[str, Any]]:
     blender, blender_error = probe_blender()
     result = []
     for name in SUPPORTED_FORMATS:
-        available = blender if name in {"fbx", "blend", "dae"} else True
+        available = blender if name in BLENDER_FORMATS else True
         result.append(
             {
                 "id": name,
                 "label": LABELS[name],
                 "extension": EXTENSIONS[name],
                 "mime": MIME[name],
-                "note": blender_error if name in {"fbx", "blend", "dae"} and not available else NOTES[name],
+                "note": blender_error if name in BLENDER_FORMATS and not available else NOTES[name],
                 "available": available,
             }
         )
@@ -169,6 +196,18 @@ def export_mesh(
                 path = out_dir / "model.3mf"
                 _write(path, three_mf_bytes(mesh, title=title))
                 outputs.append(_entry(out_dir, path, fmt))
+            elif fmt == "amf":
+                path = out_dir / "model.amf"
+                _write(path, amf_bytes(mesh, title=title))
+                outputs.append(_entry(out_dir, path, fmt))
+            elif fmt == "off":
+                path = out_dir / "model.off"
+                _write(path, mesh.export(file_type="off"))
+                outputs.append(_entry(out_dir, path, fmt))
+            elif fmt == "x3d":
+                path = out_dir / "model.x3d"
+                _write(path, x3d_text(mesh, title=title))
+                outputs.append(_entry(out_dir, path, fmt))
             elif fmt == "usdz":
                 path = out_dir / "model.usdz"
                 _write(path, usdz_bytes(mesh, title=title))
@@ -177,7 +216,7 @@ def export_mesh(
                 path = out_dir / "model.usda"
                 path.write_text(usda_text(mesh, title=title), encoding="utf-8")
                 outputs.append(_entry(out_dir, path, fmt))
-            elif fmt in {"fbx", "blend", "dae"}:
+            elif fmt in BLENDER_FORMATS:
                 with tempfile.TemporaryDirectory(prefix="forge-export-") as temp:
                     temp_path = Path(temp)
                     glb_path = temp_path / "source.glb"
@@ -208,3 +247,19 @@ def ensure_preview_files(
     except Exception as exc:
         warnings.append(f"Preview GLB: {exc}")
     return outputs, warnings
+
+
+def export_textured_glb(
+    mesh: trimesh.Trimesh,
+    out_dir: str | Path,
+    label: str = "GLB · textured source (not watertight)",
+) -> Optional[Dict[str, Any]]:
+    """Write the textured, unsealed generated mesh next to the print mesh."""
+    out_dir = Path(out_dir)
+    if not has_texture(mesh):
+        return None
+    path = out_dir / "model_textured.glb"
+    _write(path, glb_bytes(mesh))
+    output = _entry(out_dir, path, "glb", label=label)
+    output["group"] = "source"
+    return output

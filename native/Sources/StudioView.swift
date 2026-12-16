@@ -71,7 +71,7 @@ struct StudioView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Reference")
                         .font(.headline)
-                    Text("Images, video, audio, STL / OBJ / PLY / GLB / 3MF / FBX / BLEND")
+                    Text("Images, video, audio, STL / OBJ / PLY / GLB / 3MF / OFF / AMF / X3D / USD / FBX / BLEND")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -288,6 +288,7 @@ struct StudioView: View {
         .buttonStyle(.plain)
         .disabled(unavailable)
         .help(unavailable ? "Stable Fast 3D weights are not installed. Set the model folder in Settings." : engine.hint)
+        .accessibilityIdentifier("studio.engine-\(engine.id)")
     }
 
     private var engineHint: String {
@@ -350,7 +351,15 @@ struct StudioView: View {
                         .labelsHidden()
                         .frame(width: 180)
                         .disabled(!store.depthReady && store.heightSource == "depth")
-                        .help("Build height from image brightness or AI-estimated depth")
+                        .help(store.depthReady ? "Build height from image brightness or AI-estimated depth" : "AI depth needs the Depth Anything V2 model. Download it in Settings → Local models.")
+                    }
+                }
+                if store.mode == "ai3d" || store.mode == "auto" {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Subject fill · \(Int(store.foregroundRatio * 100))%").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $store.foregroundRatio, in: 0.5...0.95, step: 0.05)
+                            .frame(width: 160)
+                            .help("How much of the generated frame the photo subject fills before Stable Fast 3D runs")
                     }
                 }
                 Spacer()
@@ -389,7 +398,7 @@ struct StudioView: View {
 
     private var formatIDs: [String] {
         if store.formats.isEmpty {
-            return ["stl", "glb", "3mf", "obj", "ply", "gltf", "usdz", "dae", "fbx", "blend"]
+            return ["stl", "stl_ascii", "obj", "ply", "glb", "gltf", "3mf", "amf", "off", "x3d", "usdz", "usda", "usdc", "dae", "fbx", "blend"]
         }
         return store.formats.compactMap { $0["id"] as? String }
     }
@@ -522,5 +531,6 @@ struct FormatChip: View {
         }
         .buttonStyle(.plain)
         .help("Toggle \(id.uppercased()) export format")
+        .accessibilityIdentifier("format.\(id)")
     }
 }

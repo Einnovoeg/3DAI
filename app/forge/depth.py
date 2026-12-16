@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from . import config
+from .util import models_root
 
 _LOCK = threading.Lock()
 _MODEL: Any = None
@@ -25,14 +26,7 @@ def model_dir() -> Path:
     configured = str(config.value("depth_dir") or "").strip()
     if configured:
         return Path(configured).expanduser()
-    return (
-        Path.home()
-        / "Library"
-        / "Application Support"
-        / "3DAI"
-        / "models"
-        / "depth-anything"
-    )
+    return models_root() / "depth-anything"
 
 
 def weights_path() -> Optional[Path]:
@@ -55,7 +49,12 @@ def status() -> Dict[str, Any]:
         "ready": available(),
         "weights": str(path) if path else "",
         "dir": str(model_dir()),
-        "reason": "" if available() else "Depth Anything V2 weights were not found.",
+        "reason": (
+            ""
+            if available()
+            else "Depth Anything V2 weights were not found. "
+            "Run app/env/bin/python app/model_setup.py download depth."
+        ),
     }
 
 

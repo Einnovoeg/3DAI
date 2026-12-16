@@ -9,7 +9,16 @@ struct ConvertView: View {
     @State private var lastJobID: String?
     @State private var resize = false
 
-    private let known: [String] = ["stl", "obj", "ply", "glb", "gltf", "3mf", "usdz", "usda", "dae", "fbx", "blend"]
+    private var knownFormats: [String] {
+        let ids = store.formats.compactMap { item -> String? in
+            guard let id = item["id"] as? String else { return nil }
+            if let available = item["available"] as? Bool, !available { return nil }
+            return id
+        }
+        return ids.isEmpty
+            ? ["stl", "stl_ascii", "obj", "ply", "glb", "gltf", "3mf", "amf", "off", "x3d", "usdz", "usda", "usdc", "dae", "fbx", "blend"]
+            : ids
+    }
 
     var body: some View {
         ScrollView {
@@ -17,7 +26,7 @@ struct ConvertView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Convert a 3D file")
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    Text("Any format in, any format out. Files are repaired and measured in millimetres along the way.")
+                    Text("Any supported format in, any format out — STL, OBJ, PLY, GLB/glTF, 3MF, AMF, OFF, X3D, USD, DAE, FBX and BLEND. Files are repaired and measured in millimetres along the way.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -45,7 +54,7 @@ struct ConvertView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Source model").font(.headline)
                     Text(store.attached.map(\.lastPathComponent).joined(separator: ", ").isEmpty
-                         ? "STL, OBJ, PLY, GLB, glTF, 3MF, USDZ, DAE, FBX or BLEND"
+                         ? "STL, OBJ, PLY, GLB/glTF, 3MF, AMF, OFF, X3D, USD, DAE, FBX or BLEND"
                          : store.attached.map(\.lastPathComponent).joined(separator: ", "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -55,13 +64,14 @@ struct ConvertView: View {
                 Button("Choose…") { pick() }
                     .buttonStyle(.bordered)
                     .help("Choose one 3D file to convert")
+                    .accessibilityIdentifier("convert.choose")
             }
 
             Divider()
 
             Text("Write these formats").font(.caption).foregroundStyle(.secondary)
-            FlexibleChips(items: known) { id in
-                FormatChip(id: id, selected: formats.contains(id)) {
+                            FlexibleChips(items: knownFormats) { id in
+                    FormatChip(id: id, selected: formats.contains(id)) {
                     if formats.contains(id) {
                         if formats.count > 1 { formats.remove(id) }
                     } else {
@@ -93,6 +103,7 @@ struct ConvertView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(store.attached.isEmpty || store.busy)
                 .help("Repair the file, scale it if requested, and write the chosen formats")
+                .accessibilityIdentifier("convert.run")
             }
         }
         .padding(18)

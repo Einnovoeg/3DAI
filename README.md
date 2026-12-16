@@ -22,11 +22,11 @@ Everything runs on your computer. Files, models and API keys stay local. Cloud e
 | Text prompt | A printable procedural sculpture from a local library of 22 forms (vase, planter, gear, medallion, ring, bowl, cup, box, robot, chess piece, tower, planet, molecule, lattice, coral, abstract blob, table, bust, trophy and more), or an AI-designed signed-distance shape. |
 | Voice | In the native macOS app, **Speak** uses Apple Speech live and falls back to the recorded WAV through a local transcription command or an OpenAI-compatible `/audio/transcriptions` endpoint. In the Web Studio, dictated with the Web Speech API (or recorded and sent to the same engine fallback). |
 | Image | A relief plaque, a lithophane, or a full textured 3D mesh with the local Stable Fast 3D engine. |
-| Video | Keyframes are extracted with ffmpeg, the best frame is chosen automatically, then it becomes a photo relief. |
+| Video | Keyframes are extracted with ffmpeg, the best frame is chosen automatically, then it becomes a photo relief or a local AI model. The extracted frames and contact sheet are shown in Library / Web Studio. |
 | Audio | Transcribed, then treated as a typed prompt. |
-| STL / OBJ / PLY / GLB / glTF / 3MF / OFF / USDZ / USD / DAE / FBX / BLEND | Imported, repaired, optionally solidified and rescaled, then converted to any supported format. |
+| STL / OBJ / PLY / GLB / glTF / 3MF / AMF / OFF / X3D / USDZ / USDA / USDC / DAE / FBX / BLEND | Imported, repaired, optionally solidified and rescaled, then converted to any supported format. |
 
-**Export formats:** binary STL, ASCII STL, OBJ, PLY, GLB, glTF, 3MF, USDZ, USDA, and DAE / FBX / BLEND when Blender is installed. Print files use millimetres and Z-up; GLB/glTF use metres and Y-up; USDZ/USDA use Y-up with a 1 mm stage unit. GLB and glTF embed their buffers so the file is self-contained.
+**Export formats (16):** binary STL, ASCII STL, OBJ, PLY, GLB, glTF, 3MF, AMF, OFF, X3D, USDZ, USDA, and — when Blender is installed — USDC, DAE, FBX and BLEND. Print files use millimetres and Z-up; GLB/glTF/X3D use metres and Y-up; USDZ/USDA/USDC use Y-up with a 1 mm stage unit. GLB and glTF embed their buffers and images so the file is self-contained. Textured GLB/glTF imports keep their image; STL, 3MF, AMF, OBJ, PLY, OFF and X3D do not carry image textures.
 
 **Spatial photos:** left-eye and right-eye renders, a depth map, side-by-side stereo, cross-eye stereo, a red/cyan anaglyph and a two-frame MPO stereo photo. These are stereo images of your 3D model, not Apple spatial-camera captures.
 
@@ -61,9 +61,9 @@ The built app looks for the engine folder (`app/worker.py`) in this order: the f
 The native app uses these tabs:
 
 - **Studio** — drop photos, video, audio or 3D files, type or dictate a prompt, pick an engine, detail, size and export formats, then generate (`⌘↩`).
-- **Library** — 3D preview, print report, extra exports, stereo/spatial pack, files, logs and delete.
-- **Convert** — any supported 3D format in, any format out.
-- **Settings** — engine folder, job data folder, local model paths, optional AI/cloud keys, and **Voice & transcription** fallback settings.
+- **Library** — 3D preview, print report, video frames and contact sheet when a video was used, extra exports, stereo/spatial pack, files, logs and delete.
+- **Convert** — any of the 16 supported 3D formats in, any format out.
+- **Settings** — engine folder, job data folder, local model paths, status and **Download** buttons for optional local models, optional AI/cloud keys, and **Voice & transcription** fallback settings.
 
 Closing the last window quits the app and stops the Python worker.
 
@@ -186,13 +186,24 @@ The Python packages are installed into the app's `env/` folder. The `env/` folde
 
 ### Optional local models
 
-These run offline and are **not bundled**. Download them yourself and set the paths in **Settings** (or leave them empty and use the commands below).
+These run offline and are **not bundled**. The native app and Web Studio show which files are ready and offer a **Download** button in Settings (Web Studio: Settings → Optional models). Downloads stream to a `.part` file, resume after a pause, and verify size and SHA-256 before the file is moved into place. The command-line helper does the same without opening the app:
+
+```bash
+app/env/bin/python app/model_setup.py status
+app/env/bin/python app/model_setup.py download depth
+app/env/bin/python app/model_setup.py download clip u2net
+app/env/bin/python app/model_setup.py download --all
+app/env/bin/python app/model_setup.py download --dry-run --all
+```
+
+Set `THREEDAI_MODELS_DIR` to use another model folder. `u2net` follows `U2NET_HOME` (default `~/.u2net`). Paths saved in Settings override the default folder for that model.
 
 | Model | Used for | Size | Default folder |
 | --- | --- | --- | --- |
-| Stable Fast 3D (`stabilityai/stable-fast-3d`) | Local AI image → 3D | about 3.7 GB | `~/Library/Application Support/3DAI/models/stable-fast-3d` |
+| Stable Fast 3D (`stabilityai/stable-fast-3d`) | Local AI image → 3D | about 4.0 GB | `~/Library/Application Support/3DAI/models/stable-fast-3d` |
 | CLIP ViT-B/32 `laion2b_s34b_b79k` | Roughness/metallic prediction inside SF3D | about 577 MB | `~/Library/Application Support/3DAI/models/clip/open_clip_pytorch_model.bin` |
 | Depth Anything V2 Small | AI depth reliefs | about 95 MB | `~/Library/Application Support/3DAI/models/depth-anything` |
+| Background removal (`u2net`, rembg) | Cutout before SF3D | about 176 MB | `~/.u2net/u2net.onnx` |
 | faster-whisper `base` (Systran) | Key-free offline voice fallback | about 150 MB | `~/Library/Application Support/3DAI/models/faster-whisper` |
 
 The Stable Fast 3D folder needs `config.yaml`, `model.safetensors` and `dinov2-large-config.json`. The Depth Anything V2 folder needs `config.json` and `model.safetensors` (or `weights.safetensors`). The vendored source code is in `app/vendor/sf3d`. After installing `app/requirements-local.txt`, build its two Metal helpers once from `app/vendor/sf3d`:
@@ -224,14 +235,14 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 ## Engines
 
 - **Auto** — reads the inputs: a mesh becomes a conversion, an image becomes AI 3D when the weights are installed (otherwise a relief), a video uses its best keyframe (AI 3D when installed, otherwise a relief), audio becomes a prompt, text becomes a procedural form. Type “lithophane” to force a backlit thickness model.
-- **Photo → 3D model (local AI)** — Stable Fast 3D rebuilds the subject of a photo as a mesh on the Mac GPU (MPS) and removes the background automatically. When the model output has open edges, 3DAI seals it with a voxel remesh so the print files are watertight; this sealing removes the photo texture.
+- **Photo → 3D model (local AI)** — Stable Fast 3D rebuilds the subject of a photo as a mesh on the Mac GPU (MPS) and removes the background automatically. When the model output has open edges, 3DAI seals it with a voxel remesh so the print files are watertight; this sealing removes the photo texture. The original textured surface is saved as `model_textured.glb` (not watertight) next to the sealed print mesh.
 - **Photo relief** — heightfield plaque from image brightness or real monocular depth, rectangle or round, with frame and base.
 - **Lithophane** — thickness follows brightness; print vertically against a light.
 - **Procedural** — local signed-distance library of 22 printable forms, watertight after a print transform.
 - **AI designer** — asks an OpenAI-compatible chat model for a whitelisted signed-distance expression, AST-checked (no imports, calls or escapes), then meshes it locally.
 - **Cloud image → 3D** — sends the image to fal.ai or Replicate and downloads the mesh. Needs your key and credits.
 - **Custom engine** — runs any installed local 3D command with shell-quoted `{input}`, `{prompt}`, `{output}` and `{jobdir}` placeholders.
-- **Import / convert** — loads an existing mesh, repairs it, keeps millimetres and exports the chosen formats.
+- **Import / convert** — loads one of the 16 supported mesh formats, repairs it, keeps print-space units and texture where the format supports it, and exports the chosen formats.
 
 ---
 
@@ -239,17 +250,17 @@ Keys are saved in `app/data/config.json` with mode 600 (or in `~/Library/Applica
 
 3DAI 1.0 is an honest first release. These are the known limits and the work that is still needed:
 
-- **Local AI models are not bundled.** Local image → 3D (Stable Fast 3D) and AI depth reliefs only work after you download the weights and set their folders in Settings. The default model paths are new and not yet tested on a clean machine.
+- **Local AI models are not bundled.** Local image → 3D (Stable Fast 3D) and AI depth reliefs only work after the weights are downloaded. Use the Download buttons in native Settings / Web Studio Settings or run `app/model_setup.py`; the helper resumes partial files and verifies sizes and SHA-256. Real downloads and progress were tested with Depth Anything, and this Mac's Stable Fast 3D and CLIP files ran real AI 3D jobs. A clean-machine test with no pre-existing weights is still needed.
 - **Native app signing.** The macOS app is built locally with ad-hoc signing and is not notarized. macOS Gatekeeper may warn on another computer. Developer ID signing, notarization and a packaged `.dmg`/`.zip` release are still needed.
 - **Windows and Linux.** There is no native desktop shell for Windows or Linux yet. Only the Pinokio / web path works there.
 - **Blender-dependent formats.** DAE, FBX and BLEND import/export require a working Blender install and its bundled Python. If Blender is missing or broken, those formats are hidden or return an error.
 - **Cloud generators** depend on the provider, model version and credits. Open cloud meshes are sealed with the same automatic voxel remesh, but the cloud engines still need live testing with each provider.
 - **Voice transcription.** Proven in the installed native app with accessibility automation and a test-audio hook (a macOS `say` WAV, so no microphone permission was needed): Studio **Speak** was enabled, started capture and wrote a 2.85 s 16 kHz mono 16-bit WAV; without a fallback it showed the Settings guidance and the **Voice settings…** link, and the Settings card said "Fallback not set"; after configuring the key-free offline fallback (`app/voice_fallback.py` with real faster-whisper `base`), Studio showed "Fallback ready", transcribed the captured WAV into the prompt ("A twisted ceramic base with a honeycomb lattice."), and **Generate** produced a watertight 137,868-triangle STL (120 mm). Still not tested: live microphone capture and approval of the macOS Microphone and Speech Recognition prompts, Apple Speech recognition of a human voice, other languages/accents, and the OpenAI-compatible API fallback with a real user key (it was tested only with a local mock server). faster-whisper and its model are not bundled; install them with the one-time steps above. Web Studio voice varies by browser and OS; Web Speech is not available in every browser, and its recorder fallback needs an OpenAI-compatible key or a local transcription command.
 - **Spatial photos are stereo renders** of the model, not Apple spatial-camera HEIC captures. A true MV-HEVC spatial video export is not implemented.
-- **AI-sealed meshes lose their photo texture.** STL, 3MF, OBJ and PLY never carry textures. Local AI image → 3D output is also voxel-sealed for printing, so its GLB preview is untextured too. A watertight retopology pass that keeps the texture is still needed.
+- **Sealed print meshes lose their photo texture.** Local AI image → 3D output is voxel-sealed for printing, so the print GLB and STL/3MF/AMF/OBJ/PLY/OFF/X3D files do not carry the photo texture. When the source has a texture, 3DAI also saves the unsealed, textured surface as `model_textured.glb`; GLB/glTF imports keep their texture in GLB/glTF exports. A watertight retopology pass that keeps the texture on the print mesh is still needed.
 - **Performance.** Reliefs, lithophanes, procedural forms, conversions and stereo renders run on the CPU. High resolutions and large meshes are slow. There is no GPU acceleration outside SF3D/Depth Anything.
 - **Pinokio scripts are secondary.** They are kept for convenience; the native macOS app is the main path and has had less testing in Pinokio since the native rewrite.
-- **End-to-end UI testing.** Automated checks cover the Python engine, exports, spatial renderer and app packaging. Manual testing of every button in the macOS app and in every browser/phone/headset combination is incomplete.
+- **End-to-end UI testing.** Automated checks cover the Python engine, exports, spatial renderer and app packaging. The installed macOS app was driven through Accessibility for voice, model status/download, all 16 Convert format chips, stereo controls and video frames. Web model-download controls are backed by tested API endpoints; full manual testing of every button in every browser, phone and headset combination is still incomplete.
 - **Security review.** The local API blocks cross-origin writes, enforces upload limits and makes the tunnel view-only, but it has not had an independent third-party security audit.
 - **More formats.** STEP, IGES and native CAD formats are not supported. Only mesh formats are converted.
 - **No test files are published in this repository.** The smoke test lives only in the local development copy (`app/tests/smoke.py`) and is excluded from Git.
@@ -285,6 +296,7 @@ app/
   desktop.py                  Desktop window + in-process engine
   server.py                   Headless engine entry point
   worker.py                   JSON-lines worker used by the macOS app
+  model_setup.py              CLI: check/download optional local AI models
   forge/                      FastAPI engine, pipelines, mesh ops, exporters, stereo renderer
   web/                        Studio UI, PWA manifest, service worker, icons, three.js (vendored)
   vendor/sf3d/                Stable Fast 3D source (Stability AI Community License)
@@ -305,6 +317,7 @@ The local-only `app/tests/`, `AGENTS.md`, `session*.md`, `app/env/`, `app/data/`
 ## Engine API
 
 - `GET /api/health`, `GET /api/state`
+- `GET /api/models`, `POST /api/models/download` — JSON `{ "component": "depth", "force": false }`
 - `POST /api/jobs` — multipart `prompt`, `mode`, `options` JSON, `files`
 - `GET /api/jobs`, `GET /api/jobs/{id}`, `DELETE /api/jobs/{id}`
 - `POST /api/jobs/{id}/export` — JSON `{ "formats": [...] }`
