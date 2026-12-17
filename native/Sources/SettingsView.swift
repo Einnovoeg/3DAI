@@ -34,6 +34,7 @@ struct SettingsView: View {
             Section("Voice & transcription") { voiceSection }
             Section("Optional AI & cloud") { optionalServicesSection }
             Section("Folders") { foldersSection }
+            Section("Keyboard shortcuts") { shortcutsSection }
             Section("About") { aboutSection }
         }
         .formStyle(.grouped)
@@ -134,6 +135,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 if modelsSaved {
                     savedLabel("Saved.")
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
                 Spacer()
                 Button("Save model paths") {
@@ -149,6 +151,7 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .help("Save the three model paths to this computer")
             }
+            .animation(.snappy(duration: 0.2), value: modelsSaved)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -331,6 +334,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 if voiceSaved {
                     savedLabel("Saved.")
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
                 Spacer()
                 Button("Save voice settings") {
@@ -340,6 +344,7 @@ struct SettingsView: View {
                 .help("Save the local transcription command and transcription model")
                 .accessibilityIdentifier("settings.save-voice")
             }
+            .animation(.snappy(duration: 0.2), value: voiceSaved)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -431,6 +436,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 if servicesSaved {
                     savedLabel("Saved.")
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
                 Spacer()
                 Button("Save AI & cloud settings") {
@@ -439,6 +445,7 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .help("Save the optional LLM, fal.ai, Replicate and custom command settings")
             }
+            .animation(.snappy(duration: 0.2), value: servicesSaved)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -521,6 +528,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 if foldersSaved {
                     savedLabel("Saved. Restart the app to apply changed folders.")
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
                 Spacer()
                 Button("Save folders") {
@@ -531,8 +539,27 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .help("Save both folders; restart the app to apply changed folders")
             }
+            .animation(.snappy(duration: 0.2), value: foldersSaved)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Keyboard shortcuts
+
+    /// Cheat sheet for every menu shortcut, so new users can find them later.
+    private var shortcutsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ShortcutRow(title: "Studio", keys: "⌘1")
+            ShortcutRow(title: "Library", keys: "⌘2")
+            ShortcutRow(title: "Convert", keys: "⌘3")
+            ShortcutRow(title: "Settings", keys: "⌘,")
+            ShortcutRow(title: "Generate a model, or run Convert", keys: "⌘↩")
+            ShortcutRow(title: "Choose files in Studio or Convert", keys: "⌘O")
+            ShortcutRow(title: "Search models in Library", keys: "⌘F")
+            ShortcutRow(title: "Reveal the data folder", keys: "⇧⌘R")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("settings.shortcuts")
     }
 
     // MARK: - About

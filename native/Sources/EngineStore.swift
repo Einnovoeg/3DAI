@@ -22,6 +22,15 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .settings: return "gearshape"
         }
     }
+    /// Menu shortcut shown beside the sidebar row.
+    var shortcut: String {
+        switch self {
+        case .studio: return "⌘1"
+        case .library: return "⌘2"
+        case .convert: return "⌘3"
+        case .settings: return "⌘,"
+        }
+    }
 }
 
 @MainActor
@@ -41,6 +50,9 @@ final class EngineStore: ObservableObject {
     @Published var quality: String = "standard"
     @Published var maxMM: Double = 120
     @Published var chosenFormats: Set<String> = ["stl", "glb", "3mf", "obj"]
+    @Published var convertFormats: Set<String> = ["stl", "glb", "3mf", "obj"]
+    @Published var convertResize = false
+    @Published var convertJobID: String?
     @Published var watertight = false
     @Published var smoothing: Double = 0
     @Published var heightSource = "tone"
@@ -289,6 +301,45 @@ final class EngineStore: ObservableObject {
             busy = false
             banner = error.localizedDescription
         }
+    }
+
+    /// Run the Convert screen's import job. Shared by the Convert button and
+    /// the Model menu (⌘↩), so both paths do the same thing.
+    func convert() async {
+        guard !attached.isEmpty else {
+            banner = "Choose or drop a 3D file first."
+            return
+        }
+        guard !busy else { return }
+        busy = true
+        banner = nil
+        mode = "import"
+        let files = attached.map { url -> [String: Any] in
+            ["path": url.path, "name": url.lastPathComponent, "mime": mimeType(for: url)]
+        }
+        let payload: [String: Any] = [
+            "mode": "import",
+            "prompt": prompt,
+            "files": files,
+            "options": [
+                "quality": quality,
+                "max_mm": maxMM,
+                "formats": Array(convertFormats),
+                "repair": true,
+                "resize": convertResize,
+                "watertight": watertight,
+                "smooth": Int(smoothing)
+            ]
+        ]
+        do {
+            if let result = try await client.call("generate", payload) as? [String: Any] {
+                convertJobID = result["id"] as? String
+                await refreshState()
+            }
+        } catch {
+            banner = error.localizedDescription
+        }
+        busy = false
     }
 
     func exportMore(jobID: String, formats: [String]) async {

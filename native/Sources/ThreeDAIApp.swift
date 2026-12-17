@@ -26,10 +26,19 @@ struct ThreeDAIApp: App {
                     .keyboardShortcut(",", modifiers: [.command])
             }
             CommandMenu("Model") {
-                Button("Generate") {
-                    Task { await store.generate() }
+                if store.section == .convert {
+                    Button("Convert") {
+                        Task { await store.convert() }
+                    }
+                    .keyboardShortcut(.return, modifiers: [.command])
+                    .disabled(store.attached.isEmpty || store.busy || store.state != .ready)
+                } else {
+                    Button("Generate") {
+                        Task { await store.generate() }
+                    }
+                    .keyboardShortcut(.return, modifiers: [.command])
+                    .disabled(store.busy || store.state != .ready)
                 }
-                .keyboardShortcut(.return, modifiers: [.command])
                 Button("Reveal data folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([EngineStore.dataDirectory()])
                 }

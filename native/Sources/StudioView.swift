@@ -9,6 +9,7 @@ struct StudioView: View {
     @StateObject private var dictation = Dictation()
     @State private var isTargeted = false
     @State private var describing = false
+    @State private var hoveredEngine: String?
 
     /// Every engine the Python worker supports, in a 3-column grid.
     private let engines: [(id: String, title: String, hint: String)] = [
@@ -29,6 +30,7 @@ struct StudioView: View {
                 header
                 if let banner = store.banner {
                     bannerLabel(banner)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
                 referenceSection
                 promptSection
@@ -44,6 +46,9 @@ struct StudioView: View {
             .padding(28)
             .frame(maxWidth: 920, alignment: .leading)
             .frame(maxWidth: .infinity)
+            .animation(.snappy(duration: 0.22), value: store.banner)
+            .animation(.snappy(duration: 0.22), value: store.jobs.first?.id)
+            .animation(.snappy(duration: 0.22), value: store.jobs.first?.isRunning)
         }
         .background(Theme.canvas)
     }
@@ -86,7 +91,8 @@ struct StudioView: View {
                 Spacer()
                 Button("Choose…") { openFiles() }
                     .buttonStyle(.bordered)
-                    .help("Attach photos, video, audio or 3D files from this computer")
+                    .keyboardShortcut("o", modifiers: [.command])
+                    .help("Attach photos, video, audio or 3D files from this computer (⌘O)")
             }
             Text("Photos, video, audio, or 3D files: STL, OBJ, PLY, GLB, glTF, 3MF, OFF, AMF, X3D, USD, DAE, FBX, BLEND. Drop them here or choose files.")
                 .font(.callout)
@@ -111,7 +117,9 @@ struct StudioView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Remove \(url.lastPathComponent)")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
+                .animation(.snappy(duration: 0.2), value: store.attached)
             }
         }
         .padding(16)
@@ -282,6 +290,7 @@ struct StudioView: View {
                     engineButton(engine)
                 }
             }
+            .animation(.easeOut(duration: 0.15), value: store.mode)
             Text(engineHint)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -292,6 +301,7 @@ struct StudioView: View {
     private func engineButton(_ engine: (id: String, title: String, hint: String)) -> some View {
         let active = store.mode == engine.id
         let unavailable = engine.id == "ai3d" && !store.ai3dReady
+        let hovered = hoveredEngine == engine.id
         return Button {
             store.mode = engine.id
         } label: {
@@ -319,17 +329,25 @@ struct StudioView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                active ? Color.accentColor.opacity(0.14) : Theme.panel,
+                active ? Color.accentColor.opacity(0.14) : (hovered ? Color.primary.opacity(0.06) : Theme.panel),
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(active ? Color.accentColor : Theme.stroke, lineWidth: active ? 1.5 : 1)
+                    .strokeBorder(active ? Color.accentColor : (hovered ? Color.primary.opacity(0.28) : Theme.stroke), lineWidth: active ? 1.5 : 1)
             )
             .opacity(unavailable ? 0.5 : 1)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.12), value: hovered)
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                hoveredEngine = engine.id
+            } else if hoveredEngine == engine.id {
+                hoveredEngine = nil
+            }
+        }
         .disabled(unavailable)
         .help(unavailable ? "Stable Fast 3D weights are not installed. Download them in Settings → Local models." : engine.hint)
         .accessibilityIdentifier("studio.engine-\(engine.id)")
@@ -431,6 +449,7 @@ struct StudioView: View {
                         }
                     }
                 }
+                .animation(.snappy(duration: 0.2), value: store.chosenFormats)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Print options")
@@ -494,6 +513,7 @@ struct StudioView: View {
             .disabled(store.busy || store.state != .ready)
             .help("Create a 3D model from the prompt and attachments (⌘↩)")
             .accessibilityIdentifier("studio.generate")
+            ShortcutHint(keys: "⌘↩")
 
             Button("Clear") {
                 store.attached.removeAll()
@@ -535,6 +555,7 @@ struct StudioView: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
         .accessibilityIdentifier("studio.running")
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 }
 
@@ -601,6 +622,7 @@ struct FormatChip: View {
     let id: String
     let selected: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -615,10 +637,18 @@ struct FormatChip: View {
             .foregroundStyle(selected ? Color.accentColor : Color.primary)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(selected ? Color.accentColor.opacity(0.14) : Theme.panel, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.7) : Theme.stroke))
+            .background(
+                selected ? Color.accentColor.opacity(0.14) : (hovering ? Color.primary.opacity(0.06) : Theme.panel),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.7) : (hovering ? Color.primary.opacity(0.3) : Theme.stroke))
+            )
+            .animation(.easeOut(duration: 0.12), value: hovering)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: selected)
         .help("\(selected ? "Remove" : "Add") \(id.uppercased()) export format")
         .accessibilityIdentifier("format.\(id)")
         .accessibilityValue(selected ? "Selected" : "Not selected")

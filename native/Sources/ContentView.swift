@@ -8,6 +8,8 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var store: EngineStore
     @State private var highlightedSection: AppSection? = .studio
+    @State private var showWelcome = false
+    @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
 
     var body: some View {
         NavigationSplitView {
@@ -17,6 +19,7 @@ struct ContentView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.canvas)
+                .animation(.easeInOut(duration: 0.18), value: store.section)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -44,6 +47,16 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             store.shutdown()
         }
+        .onAppear {
+            if !hasSeenWelcome { showWelcome = true }
+        }
+        .sheet(isPresented: $showWelcome) {
+            WelcomeView {
+                hasSeenWelcome = true
+                showWelcome = false
+            }
+            .interactiveDismissDisabled()
+        }
     }
 
     // MARK: - Sidebar
@@ -52,9 +65,14 @@ struct ContentView: View {
         List(selection: $highlightedSection) {
             Section {
                 ForEach(AppSection.allCases) { section in
-                    Label(section.title, systemImage: section.icon)
-                        .tag(Optional(section))
-                        .help(sectionHint(section))
+                    HStack(spacing: 8) {
+                        Label(section.title, systemImage: section.icon)
+                        Spacer(minLength: 4)
+                        ShortcutHint(keys: section.shortcut)
+                            .opacity(0.7)
+                    }
+                    .tag(Optional(section))
+                    .help("\(sectionHint(section)) (\(section.shortcut))")
                 }
             }
             if !store.jobs.isEmpty {
@@ -130,15 +148,17 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detail: some View {
-        switch store.section {
-        case .studio:
-            StudioView()
-        case .library:
-            LibraryView()
-        case .convert:
-            ConvertView()
-        case .settings:
-            SettingsView()
+        Group {
+            switch store.section {
+            case .studio:
+                StudioView()
+            case .library:
+                LibraryView()
+            case .convert:
+                ConvertView()
+            case .settings:
+                SettingsView()
+            }
         }
     }
 
@@ -184,6 +204,115 @@ enum EngineStatusStyle {
         case .starting: return "hourglass"
         case .failed: return "exclamationmark.triangle.fill"
         }
+    }
+}
+
+// MARK: - Shortcut hints
+
+/// Small keycap-style chip shown beside actions that have a menu shortcut.
+/// The key symbol is decorative; the control it sits beside has the tooltip.
+struct ShortcutHint: View {
+    let keys: String
+
+    var body: some View {
+        Text(keys)
+            .font(.system(.caption, design: .rounded).weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 0.5))
+            .accessibilityHidden(true)
+    }
+}
+
+/// One shortcut row: what it does on the left, the key chip on the right.
+struct ShortcutRow: View {
+    let title: String
+    let keys: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            ShortcutHint(keys: keys)
+        }
+        .help("\(title): \(keys)")
+    }
+}
+
+/// Make a finished file draggable out of the app (to Finder, Blender or any
+/// other 3D tool) when its path exists.
+private struct DraggableFileModifier: ViewModifier {
+    let url: URL?
+    let active: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active, let url {
+            content.draggable(url)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func draggableFile(_ url: URL?) -> some View {
+        modifier(DraggableFileModifier(url: url, active: url?.path.isEmpty == false))
+    }
+}
+
+// MARK: - Welcome card
+
+/// One-time first-launch card. It teaches the main shortcuts in one short
+/// step; Return (the default action) dismisses it and lands in Studio.
+struct WelcomeView: View {
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 76, height: 76)
+                .help("3DAI app icon")
+            VStack(spacing: 6) {
+                Text("Welcome to 3DAI")
+                    .font(.title2.weight(.semibold))
+                Text("Turn a prompt, photo, video or 3D file into a printable model. Everything stays on this Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 8) {
+                ShortcutRow(title: "Studio", keys: "⌘1")
+                ShortcutRow(title: "Library — preview, print check, share", keys: "⌘2")
+                ShortcutRow(title: "Convert", keys: "⌘3")
+                ShortcutRow(title: "Generate, or run Convert", keys: "⌘↩")
+                ShortcutRow(title: "Search models in Library", keys: "⌘F")
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
+            Text("Drop files into Studio or Convert. Drag finished files out to Finder or another 3D app.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Get started") { onDone() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .help("Close this card and start in Studio (Return)")
+                .accessibilityIdentifier("welcome.get-started")
+        }
+        .padding(28)
+        .frame(width: 460)
+        .background(Theme.canvas)
     }
 }
 

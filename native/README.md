@@ -47,22 +47,28 @@ Settings; it is also where every job, export, stereo pair and spatial export is 
 
 ## What it does
 
-- **Studio** — drop a photo, video, audio clip or 3D file, type or dictate a prompt,
-  and use **Describe** to turn the first attached reference (photo, video, audio clip
-  or 3D file) into prompt text. **Speak** records your voice, shows a level bar and
-  fills the prompt with the transcript. Pick one of nine engines, choose formats and
-  generate. `⌘↩` generates.
-- **Library** — 3D preview (SceneKit, from a USDZ the app exports on demand), print
-  report, video frames and contact sheet for video inputs, extra exports, Apple
-  spatial export (MV-HEVC spatial video, stereo HEIC photo and optional flat
+- **Studio** — drop a photo, video, audio clip or 3D file (or choose with `⌘O`),
+  type or dictate a prompt, and use **Describe** to turn the first attached reference
+  (photo, video, audio clip or 3D file) into prompt text. **Speak** records your
+  voice, shows a level bar and fills the prompt with the transcript. Pick one of
+  nine engines, choose formats and generate. `⌘↩` generates.
+- **Library** — search models (`⌘F`), 3D preview (SceneKit, from a USDZ the app
+  exports on demand), print report, video frames and contact sheet for video
+  inputs, extra exports with **Share** and drag-out to Finder or another 3D app,
+  Apple spatial export (MV-HEVC spatial video, stereo HEIC photo and optional flat
   stereo fallback), files, logs, delete.
-- **Convert** — any of the 16 supported 3D formats in, any format out. Options
-  include **Resize to the Studio size** (millimetres), solidify watertight, smooth,
-  and **Open in Library**.
+- **Convert** — any of the 16 supported 3D formats in, any format out. Choose a
+  file with `⌘O` and run with `⌘↩`. Options include **Resize to the Studio size**
+  (millimetres), solidify watertight, smooth, and **Open in Library**. Drag
+  finished files out to Finder or another 3D app.
 - **Settings** — engine path, data folder, local model paths, status and
   **Download** buttons for optional local models, **Voice & transcription**
   fallback settings, optional AI and cloud keys (OpenAI-compatible LLM, fal.ai,
-  Replicate), custom engine command template, about and credits.
+  Replicate), custom engine command template, a keyboard-shortcut cheat sheet,
+  about and credits.
+
+A short welcome card appears on first launch with the main shortcuts. The app
+follows the Mac's Light and Dark appearance, and every control has a hover tooltip.
 
 Engines: Auto, local Stable Fast 3D image → 3D, photo reliefs (brightness or AI
 depth), lithophanes, procedural forms, AI designer (needs an LLM), cloud image →
@@ -231,9 +237,14 @@ surface as `model_textured.glb` next to the watertight print mesh.
 ## Menus and shortcuts
 
 - **Go** — Studio `⌘1`, Library `⌘2`, Convert `⌘3`, Settings `⌘,`
-- **Model** — Generate `⌘↩`, Reveal data folder `⇧⌘R`
+- **Model** — Generate `⌘↩` (Studio and Library), Convert `⌘↩` (Convert screen), Reveal data folder `⇧⌘R`
+- **Choose files** — `⌘O` in Studio and Convert
+- **Search models** — `⌘F` in Library
+- **Welcome card** — Return closes it and starts in Studio
 
-Closing the last window quits the app, which also stops the Python worker.
+Shortcut hints appear beside the sidebar rows and the primary buttons, and the
+full list is in **Settings → Keyboard shortcuts**. Closing the last window quits
+the app, which also stops the Python worker.
 
 ## Known limits
 

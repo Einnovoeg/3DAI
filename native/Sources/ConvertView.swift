@@ -6,9 +6,6 @@ import UniformTypeIdentifiers
 struct ConvertView: View {
     @EnvironmentObject private var store: EngineStore
     @State private var isTargeted = false
-    @State private var formats: Set<String> = ["stl", "glb", "3mf", "obj"]
-    @State private var lastJobID: String?
-    @State private var resize = false
 
     /// Formats the engine can currently write. Falls back to the full list
     /// until the worker's state arrives.
@@ -27,8 +24,17 @@ struct ConvertView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
-                if let job = store.jobs.first(where: { $0.id == lastJobID }) {
+                if let banner = store.banner {
+                    Label(banner, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(banner)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                if let job = store.jobs.first(where: { $0.id == store.convertJobID }) {
                     resultSection(job)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     Divider()
                 }
                 convertSection
@@ -36,6 +42,8 @@ struct ConvertView: View {
             .padding(28)
             .frame(maxWidth: 880, alignment: .leading)
             .frame(maxWidth: .infinity)
+            .animation(.snappy(duration: 0.22), value: store.convertJobID)
+            .animation(.snappy(duration: 0.22), value: store.banner)
         }
         .background(Theme.canvas)
     }
@@ -72,7 +80,8 @@ struct ConvertView: View {
                 Spacer()
                 Button("Choose…") { pick() }
                     .buttonStyle(.bordered)
-                    .help("Choose one 3D file to convert")
+                    .keyboardShortcut("o", modifiers: [.command])
+                    .help("Choose one 3D file to convert (⌘O)")
                     .accessibilityIdentifier("convert.choose")
             }
             Text("STL, OBJ, PLY, GLB/glTF, 3MF, AMF, OFF, X3D, USDZ/USDA/USDC, DAE, FBX and BLEND. Drop a file here or choose one.")
@@ -87,14 +96,15 @@ struct ConvertView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 FlexibleChips(items: knownFormats) { id in
-                    FormatChip(id: id, selected: formats.contains(id)) {
-                        if formats.contains(id) {
-                            if formats.count > 1 { formats.remove(id) }
+                    FormatChip(id: id, selected: store.convertFormats.contains(id)) {
+                        if store.convertFormats.contains(id) {
+                            if store.convertFormats.count > 1 { store.convertFormats.remove(id) }
                         } else {
-                            formats.insert(id)
+                            store.convertFormats.insert(id)
                         }
                     }
                 }
+                .animation(.snappy(duration: 0.2), value: store.convertFormats)
             }
 
             Divider()
@@ -109,22 +119,23 @@ struct ConvertView: View {
                 ))
                 .toggleStyle(.checkbox)
                 .help("Smooth the surface lightly before export")
-                Toggle("Resize to \(Int(store.maxMM)) mm", isOn: $resize)
+                Toggle("Resize to \(Int(store.maxMM)) mm", isOn: $store.convertResize)
                     .toggleStyle(.checkbox)
                     .help("Scale the converted model so its longest side matches the Studio size slider")
             }
 
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                ShortcutHint(keys: "⌘↩")
                 Button {
-                    Task { await convert() }
+                    Task { await store.convert() }
                 } label: {
                     Label("Convert", systemImage: "arrow.right.circle.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(store.attached.isEmpty || store.busy)
-                .help("Repair the file, scale it if requested, and write the chosen formats")
+                .help("Repair the file, scale it if requested, and write the chosen formats (⌘↩)")
                 .accessibilityIdentifier("convert.run")
             }
         }
@@ -211,7 +222,8 @@ struct ConvertView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Reveal \(output.name) in Finder")
+                .draggableFile(output.url)
+                .help("Reveal \(output.name) in Finder, or drag it into Finder or another 3D app")
             }
         }
         .task(id: job.id) {
@@ -249,32 +261,4 @@ struct ConvertView: View {
         }
     }
 
-    private func convert() async {
-        store.busy = true
-        store.mode = "import"
-        let files = store.attached.map { ["path": $0.path, "name": $0.lastPathComponent, "mime": store.mimeType(for: $0)] }
-        let payload: [String: Any] = [
-            "mode": "import",
-            "prompt": store.prompt,
-            "files": files,
-            "options": [
-                "quality": store.quality,
-                "max_mm": store.maxMM,
-                "formats": Array(formats),
-                "repair": true,
-                "resize": resize,
-                "watertight": store.watertight,
-                "smooth": Int(store.smoothing)
-            ]
-        ]
-        do {
-            if let result = try await store.client.call("generate", payload) as? [String: Any] {
-                lastJobID = result["id"] as? String
-                await store.refreshState()
-            }
-        } catch {
-            store.banner = error.localizedDescription
-        }
-        store.busy = false
-    }
 }

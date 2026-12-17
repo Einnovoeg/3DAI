@@ -6,15 +6,32 @@ import SwiftUI
 /// log). Sections are separated by hairlines instead of stacked cards.
 struct LibraryView: View {
     @EnvironmentObject private var store: EngineStore
+    @State private var query = ""
+
+    /// Search matches the title, prompt, engine, status, format names and file names.
+    private var filteredJobs: [Job] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return store.jobs }
+        return store.jobs.filter { job in
+            let fields = [job.title, job.prompt, job.engine, job.mode, job.status]
+            if fields.contains(where: { $0.localizedCaseInsensitiveContains(term) }) { return true }
+            return job.outputs.contains { output in
+                output.name.localizedCaseInsensitiveContains(term)
+                    || output.type.localizedCaseInsensitiveContains(term)
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if store.jobs.isEmpty {
                 emptyState
             } else {
-                thumbnailStrip
+                thumbnailStrip(filteredJobs)
                 Divider()
-                if let job = store.selectedJob {
+                if filteredJobs.isEmpty {
+                    noMatchesState
+                } else if let job = filteredJobs.first(where: { $0.id == store.selectedJobID }) ?? filteredJobs.first {
                     JobDetailView(jobID: job.id)
                 } else {
                     Text("Select a model to see its preview and files.")
@@ -24,6 +41,32 @@ struct LibraryView: View {
             }
         }
         .background(Theme.canvas)
+        .searchable(text: $query, placement: .toolbar, prompt: "Search models")
+        .onChange(of: query) { _, _ in
+            // Keep a visible model selected while the filter narrows the list.
+            if let first = filteredJobs.first, !filteredJobs.contains(where: { $0.id == store.selectedJobID }) {
+                store.selectedJobID = first.id
+            }
+        }
+    }
+
+    /// Shown when the search text matches no model.
+    private var noMatchesState: some View {
+        ContentUnavailableView {
+            Label("No models match “\(query)”", systemImage: "magnifyingglass")
+        } description: {
+            Text("Try a different name, prompt, engine or format.")
+        } actions: {
+            Button("Clear search") {
+                query = ""
+                store.selectedJobID = store.jobs.first?.id
+            }
+            .buttonStyle(.bordered)
+            .help("Clear the search field and show every model again")
+            .accessibilityIdentifier("library.clear-search")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("library.no-matches")
     }
 
     /// Native empty state for the first launch, before any model exists.
@@ -42,10 +85,10 @@ struct LibraryView: View {
 
     /// Horizontal strip of recent models. The selected tile gets an accent
     /// border, a heavier title and a screen-reader value.
-    private var thumbnailStrip: some View {
+    private func thumbnailStrip(_ jobs: [Job]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 12) {
-                ForEach(store.jobs) { job in
+                ForEach(jobs) { job in
                     let selected = store.selectedJobID == job.id
                     Button {
                         store.selectedJobID = job.id
@@ -85,6 +128,7 @@ struct LibraryView: View {
             .padding(.vertical, 12)
         }
         .frame(height: 108)
+        .animation(.easeInOut(duration: 0.18), value: store.selectedJobID)
     }
 }
 
@@ -345,8 +389,20 @@ struct JobDetailView: View {
     /// exporting the same model in another format.
     private func exportPanel(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Export")
-                .font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Export")
+                    .font(.headline)
+                Spacer()
+                if let primary = job.outputs.first(where: { $0.kind == "mesh" }) {
+                    ShareLink(item: primary.url) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                            .font(.callout)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Share \(primary.label.isEmpty ? primary.name : primary.label) with AirDrop, Mail or another app")
+                    .accessibilityIdentifier("library.share")
+                }
+            }
             ForEach(job.outputs.filter { $0.kind == "mesh" }, id: \.id) { output in
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([output.url])
@@ -365,7 +421,8 @@ struct JobDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Reveal \(output.label.isEmpty ? output.name : output.label) in Finder")
+                .draggableFile(output.url)
+                .help("Reveal \(output.label.isEmpty ? output.name : output.label) in Finder, or drag it into Finder or another 3D app")
             }
             Menu {
                 ForEach(missingFormats(job), id: \.self) { id in
@@ -700,6 +757,7 @@ struct JobDetailView: View {
         }
         .buttonStyle(.plain)
         .disabled(path.isEmpty)
-        .help("Reveal \(title) in Finder")
+        .draggableFile(path.isEmpty ? nil : URL(fileURLWithPath: path))
+        .help("Reveal \(title) in Finder, or drag it into Finder or another 3D app")
     }
 }
