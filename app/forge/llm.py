@@ -27,8 +27,8 @@ def _base_url() -> str:
 def configured() -> bool:
     base = str(config.value("llm_base_url") or "").strip()
     key = config.secret("llm_api_key")
-    # Ollama and other local servers may legitimately run without a key.
-    return bool(base) and (bool(key) or "localhost" in base or "127.0.0.1" in base)
+    # A local OpenAI-compatible endpoint on this Mac or LAN may run without a key.
+    return bool(base) and (bool(key) or config.is_local_base_url(base))
 
 
 def chat(

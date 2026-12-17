@@ -498,7 +498,7 @@ def _build_with_llm(prompt: str, quality: str) -> Tuple[trimesh.Trimesh, Dict[st
     if not llm.configured():
         raise UserError(
             "The AI designer needs an OpenAI-compatible language model. Add a base URL and "
-            "model in Settings (a local Ollama server works too)."
+            "model in Settings (a local OpenAI-compatible endpoint works too)."
         )
     messages = [
         {"role": "system", "content": LLM_SYSTEM},

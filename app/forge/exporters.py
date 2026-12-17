@@ -86,12 +86,12 @@ DEFAULT_FORMATS = ["stl", "glb", "3mf", "obj"]
 
 NOTES = {
     "stl": "Universal triangle mesh for slicers.",
-    "glb": "Best preview, WebXR and AR format.",
+    "glb": "Best preview and AR format; embeds geometry and textures.",
     "gltf": "JSON glTF with an embedded binary buffer.",
     "3mf": "Keeps units and is supported by modern slicers.",
     "amf": "Additive manufacturing XML in millimetres, with no textures.",
     "off": "Readable polygon mesh for MeshLab, Blender and CAD tools.",
-    "x3d": "Web3D scene in metres, Y-up; opens in Web3D and DCC viewers.",
+    "x3d": "XML 3D scene in metres, Y-up; opens in 3D and DCC viewers.",
     "usdz": "Apple AR Quick Look (USDZ).",
     "usda": "Editable USD text for DCC pipelines.",
     "usdc": "Binary USD for DCC pipelines; requires Blender.",

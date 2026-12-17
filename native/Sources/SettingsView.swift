@@ -380,7 +380,7 @@ struct SettingsView: View {
                 TextField("https://api.openai.com/v1", text: $llmBase)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.callout, design: .monospaced))
-                    .help("Base URL of any OpenAI-compatible API, including local Ollama at http://127.0.0.1:11434/v1")
+                    .help("Base URL of any OpenAI-compatible API, such as OpenAI or a local endpoint")
                 Text("Model")
                     .font(.callout)
                     .foregroundStyle(.secondary)

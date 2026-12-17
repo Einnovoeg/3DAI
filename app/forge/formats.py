@@ -292,7 +292,7 @@ def amf_bytes(mesh: trimesh.Trimesh, title: str = "3DAI model") -> bytes:
 
 
 def x3d_text(mesh: trimesh.Trimesh, title: str = "3DAI model") -> str:
-    """Minimal X3D Interchange model (metres, Y-up) for Web3D and DCC tools."""
+    """Minimal X3D Interchange model (metres, Y-up) for 3D and DCC tools."""
     vertices, _normals, faces = interchange_arrays(mesh)
     if len(faces) == 0:
         raise ValueError("Cannot export a mesh with no faces.")

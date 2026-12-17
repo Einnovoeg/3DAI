@@ -6,7 +6,6 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -289,29 +288,6 @@ def run_process(
         text=True,
         shell=shell,
     )
-
-
-def detect_lan_ip() -> Optional[str]:
-    """Best-effort LAN IP without making an actual network request."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.connect(("8.8.8.8", 80))
-        return sock.getsockname()[0]
-    except Exception:
-        try:
-            return socket.gethostbyname(socket.gethostname())
-        except Exception:
-            return None
-    finally:
-        sock.close()
-
-
-def mask_secret(value: str) -> str:
-    if not value:
-        return ""
-    if len(value) <= 8:
-        return "•" * len(value)
-    return value[:3] + "•" * 10 + value[-3:]
 
 
 def temp_workdir(prefix: str = "forge-") -> tempfile.TemporaryDirectory:

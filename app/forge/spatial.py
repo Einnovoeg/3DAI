@@ -48,7 +48,7 @@ REQUEST_MAP = {
 
 
 def request_options(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """Map worker/HTTP request fields onto normalized spatial option keys."""
+    """Map worker request fields onto normalized spatial option keys."""
     if not isinstance(body, dict):
         return {}
     mapped = {
